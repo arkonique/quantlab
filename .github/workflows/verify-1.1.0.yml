@@ -1,0 +1,78 @@
+name: Verify QuantLab 1.1.0
+on:
+  push:
+    branches: ['release/v1.1.0']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+          - os: windows-latest
+            python: '3.13'
+          - os: macos-latest
+            python: '3.14'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Verify release files and install without accounts
+        shell: python
+        run: |
+          from pathlib import Path
+          import hashlib, os, zipfile, subprocess, sys
+          assets = Path('release-assets')
+          for line in (assets/'SHA256SUMS.txt').read_text().splitlines():
+              sha,name = line.split()
+              file = (Path('quantlab1') if name.endswith('.pdf') else assets)/name
+              assert hashlib.sha256(file.read_bytes()).hexdigest() == sha
+          with zipfile.ZipFile(next(assets.glob('*.zip'))) as z:
+              z.extractall('bundle')
+          root = Path('installed app').resolve()
+          os.environ["QUANTLAB1_HOME"] = str(root/"state")
+          subprocess.run([sys.executable,"bundle/install.py","--root",str(root),"--no-path"],text=True,input="1\n",check=True)
+          exe = root/'bin'/('quantlab.exe' if os.name=='nt' else 'quantlab')
+          py = root/'venv'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+          subprocess.run([exe,'--example','--batch','-c','sources'],cwd=root,check=True)
+          subprocess.run([exe,'--batch','examples/liquidity.ql1'],cwd='bundle',check=True)
+          subprocess.run([py,'-I','-c',"import importlib.util as u; assert not u.find_spec('ib_async') and not u.find_spec('databento')"],check=True)
+          with open(os.environ["GITHUB_ENV"],"a") as env:
+              print("PY="+str(py),file=env)
+      - name: Run all tests
+        shell: python
+        run: |
+          import subprocess,os
+          subprocess.run([os.environ['PY'],'-m','unittest','discover','-s','tests','-v'],check=True)
+      - name: Install both optional SDKs and decode a pinned Nasdaq sample
+        shell: python
+        run: |
+          import os,subprocess
+          subprocess.run([os.environ['PY'],'-I','-c','''
+          import urllib.request,hashlib,inspect
+          from quantlab1.data import install_feeds
+          from quantlab1.feeds import db_book,_live_record
+          install_feeds(["ibkr","databento"])
+          import databento as db
+          from ib_async import IB, Stock
+          from ib_async.ib import StartupFetchNONE
+          assert "fetchFields" in inspect.signature(IB.connectAsync).parameters
+          url="https://raw.githubusercontent.com/databento/databento-python/fad69e2460ecf8136f063310deed6dac9e3ab2b1/tests/data/XNAS.ITCH/test_data.mbp-10.dbn.zst"
+          raw=urllib.request.urlopen(url,timeout=20).read()
+          assert hashlib.sha256(raw).hexdigest()=="7c490db71c768b7d268e2922a15fad4194869a829ee5746a1f37d887cea30abb"
+          store=db.DBNStore.from_bytes(raw)
+          df=store.to_df(price_type="float",pretty_ts=True,map_symbols=False)
+          book=db_book(df.iloc[-1],df.index[-1])
+          live=_live_record(list(store)[-1],"book")
+          print(book.summary(),live.summary())
+          assert book.bid==live.bid==512.01 and book.ask==live.ask==539
+          '''],check=True)
+          subprocess.run([os.environ['PY'],'-m','pip','check'],check=True)
