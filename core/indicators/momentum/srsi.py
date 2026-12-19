@@ -75,14 +75,8 @@ class SRSI(Indicator):
 
     def _rsi(self, s: pd.Series, n: int) -> pd.Series:
         """RSI using Wilder's RMA, consistent with your RSI indicator."""
-        delta = s.diff()
-        gain = delta.clip(lower=0)
-        loss = -delta.clip(upper=0)
-        avg_gain = self._rma(gain, n, n)
-        avg_loss = self._rma(loss, n, n)
-        rs = avg_gain / avg_loss
-        rsi = 100 - (100 / (1 + rs))
-        return rsi
+        from .rsi import RSI
+        return RSI(n).compute(s.to_frame("close"))
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         src = df[self.column].astype(float)

@@ -1,0 +1,8 @@
+load LAB market.csv
+book depth.csv
+sweep buy 300
+tape tape.csv
+add profile 8
+add entry 56
+risk 3000 30 56 52 64
+chart ascii

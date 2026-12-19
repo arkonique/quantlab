@@ -1,0 +1,32 @@
+# Offline lesson. All prices are simulated.
+demo 320 42
+define fast = 5
+define limit = 70
+add ema $fast
+add ema20
+add rsi14
+add priorhigh 20
+add support 95
+add resistance 115
+add entry 104
+add stoploss 98
+add target 118
+add profile 12
+define spread = ema5 - ema20
+strategy trend
+  buy if crossup(spread, 0) and rsi14 < limit
+  sell if crossdown(ema5, ema20) or close < stoploss
+end
+strategy breakout
+  buy if close > priorhigh20
+  sell if close < ema20
+end
+costs 1 2 4
+risk 3000 30 56 52 64
+stats
+mc 0.08 0.20 1000 252 100 42
+bboot 5 1000 252 42
+perm trend 50 42
+walk 120 40 trend breakout
+bt trend 10000
+chart ascii

@@ -65,7 +65,7 @@ class Indicator(ABC):
             "slug": getattr(cls, "slug", _to_slug(cls.__name__)),
             "name": cls.__name__,
             "category": getattr(cls, "category", "uncategorized"),
-            "type": getattr(cls, "type", getattr(cls, "indicator_type", IndicatorType.LINE)).value
+            "type": cls.indicator_type.value
                     if isinstance(getattr(cls, "indicator_type", IndicatorType.LINE), IndicatorType)
                     else getattr(cls, "type", "line"),
         }

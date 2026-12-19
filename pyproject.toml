@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantlab1"
+version = "1.0.1"
+description = "QuantLab 1 charting shell and Python research toolkit"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+ "numpy>=1.26", "pandas>=2.2", "plotly>=5.20", "pillow>=10.1",
+ "prompt-toolkit>=3.0", "requests>=2.31", "yfinance>=0.2.54", "keyring>=25",
+ "openpyxl>=3.1", "tabulate>=0.9"
+]
+
+[project.scripts]
+quantlab = "quantlab1.shell:main"
+quantlab1 = "quantlab1.shell:main"
+ql1 = "quantlab1.shell:main"
+
+[tool.setuptools.packages.find]
+include = ["quantlab1", "core.indicators*"]
+
+[tool.setuptools.package-data]
+quantlab1 = ["*.pdf", "*.ql1"]

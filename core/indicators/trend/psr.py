@@ -70,8 +70,8 @@ class PSR(Indicator):
                 return i, True
             if l.iat[i] < l.iat[i - 1] and h.iat[i] <= h.iat[i - 1]:
                 return i, False
-        # Fallback if flat: assume uptrend from bar 1
-        return 1, True
+        # No direction has been confirmed yet.
+        return n, True
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
         h = df[self.high_col].astype(float)
@@ -84,6 +84,9 @@ class PSR(Indicator):
             return out
 
         start_idx, up = self._detect_initial_trend(h, l)
+
+        if start_idx == n:
+            return pd.Series(sar, index=df.index, name="Parabolic SAR")
 
         # Initialize EP (extreme point), SAR (initial), AF
         if up:

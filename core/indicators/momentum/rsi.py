@@ -44,6 +44,16 @@ class RSI(Indicator):
 
     def _rma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
         """Helper: Wilder's RMA smoothing."""
+        if n<1:
+            raise ValueError("RSI needs a positive lookback")
+        if mp==n:
+            # Wilder seeds the first value with the average of n changes.
+            seed = s.iloc[1:n+1].mean()
+            s = s.copy()
+            s.iloc[:n] = float("nan")
+            if len(s)>n:
+                s.iloc[n] = seed
+            mp = 1
         return s.ewm(alpha=1 / n, adjust=False, min_periods=mp or n).mean()
 
     def compute(self, df: pd.DataFrame) -> pd.Series:

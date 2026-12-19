@@ -1,4 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.qa/
 .env
+*.local
 ml_ai_indicators.docx
 Technical indicators list.docx
 *.html
