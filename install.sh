@@ -6,7 +6,12 @@ case "$(uname -s)" in
     Linux) root="$HOME/.local/share/quantlab1"; system=unknown-linux-gnu ;;
     *) echo 'Use python3 install.py with Python 3.11+ on this system.' >&2; exit 1 ;;
 esac
-if "$root/venv/bin/python" -I -c 'import pip,sys; assert sys.version_info >= (3,11)' 2>/dev/null; then
+if [ "$#" -eq 1 ] && [ ! -d "$root/venv" ]; then
+    case "$1" in
+        --remove|--update) echo "No managed QuantLab installation in $root" >&2; exit 1 ;;
+    esac
+fi
+if "$root/venv/bin/python" -I -B -c 'import pip,sys; assert sys.version_info >= (3,11)' 2>/dev/null; then
     exec "$root/venv/bin/python" -I -B "$here/install.py" "$@"
 fi
 case "$(uname -m)" in

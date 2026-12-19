@@ -10,7 +10,7 @@ Internet access is required. The scripts cover x86-64 and ARM64 on modern Window
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the provider menu on a fresh install.
 
-To upgrade, run the installer from the new ZIP and choose **Update**. Your provider settings stay in place. Run `setup` in the shell to change them. **Remove** asks for confirmation, then removes the three launchers, the managed environment, the bundled Python runtime and the installer?s PATH entry. It keeps your settings, saved credentials, custom indicators, reports and paper trades. Close QuantLab before removal and open a new terminal afterward.
+To upgrade, run the installer from the new ZIP and choose **Update**. Your provider settings stay in place. Run `setup` in the shell to change them. **Remove** asks for confirmation, then removes the three launchers, the managed environment, the bundled Python runtime and the PATH entry added by the installer. It keeps your settings, saved credentials, custom indicators, reports and paper trades. Close QuantLab before removal and open a new terminal afterward.
 
 For unattended use, append `--update` or `--remove` to the installer command. Both require an existing managed installation. **`--remove` skips confirmation.** A separate SDK installed with pip is unaffected.
 

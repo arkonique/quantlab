@@ -125,6 +125,9 @@ jobs:
               result=subprocess.run(args,env=env,cwd=folder,input=stdin,text=True,check=True,
                                     stdout=subprocess.PIPE if capture else None)
               return result.stdout
+          for flag in ('--update','--remove'):
+              missing=subprocess.run([*cmd,flag],env=env,cwd=folder,capture_output=True,text=True)
+              assert missing.returncode and 'No managed' in missing.stderr and not root.exists()
           run(cmd,'1\n')
           assert (root/'runtime/3.13.18/python').is_dir()
           settings=home/'state/provider.json'
