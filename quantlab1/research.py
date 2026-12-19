@@ -1,4 +1,5 @@
 """Long-only execution, risk and resampling. Rates are decimal unless marked bps."""
+from bisect import bisect_left
 from dataclasses import dataclass, field
 import math
 
@@ -80,39 +81,75 @@ def panel(title, frame, kind="line"):
     return title, pd.DataFrame(frame), kind
 
 
-def replay(bars, signal, cash=10000, costs=Costs(), periods=252, qty=None):
-    """Signal observed at close i, execution at open i+1, final position marked to close."""
-    if not math.isfinite(cash) or cash<=0 or periods<1 or len(bars)<2:
+def _validate(cash, periods, length, qty):
+    if not math.isfinite(cash) or cash<=0 or periods<1 or length<2:
         raise ValueError("Need positive capital, periods and at least two bars")
     if qty is not None and (int(qty)!=qty or qty<=0):
         raise ValueError("Use positive whole shares")
+
+
+def orders(buy, sell):
+    """Decision indices. Exits take priority and fill on the following bar."""
+    sell = np.asarray(sell, dtype=bool)
+    return np.flatnonzero(np.asarray(buy, dtype=bool) & ~sell).tolist(), np.flatnonzero(sell).tolist()
+
+
+def execute(opening, close, decisions, cash, costs, qty=None, *, lo=0, hi=None, ledger=None):
+    """Start flat and skip redundant decisions. Only full reports need the ledger."""
+    buys, sells = decisions
+    last = (len(close) if hi is None else hi) - 1
+    balance, held = cash, 0
+    j = bisect_left(buys, lo)
+    while j < len(buys) and buys[j] < last:
+        i = buys[j] + 1
+        price = opening[i]
+        held = costs.capacity(balance, price)
+        if qty is not None:
+            held = min(held, qty)
+        if not held:
+            j += 1
+            continue
+        fee = costs.charge(price*held)
+        entry = price*held + fee
+        balance -= entry
+        if ledger is not None:
+            ledger.append((i, "buy", held, price, fee, None, balance))
+        k = bisect_left(sells, i)
+        if k == len(sells) or sells[k] >= last:
+            break
+        i = sells[k] + 1
+        price = opening[i]
+        fee = costs.charge(price*held)
+        proceeds = price*held - fee
+        balance += proceeds
+        if ledger is not None:
+            ledger.append((i, "sell", held, price, fee, proceeds-entry, balance))
+        held = 0
+        j = bisect_left(buys, i, j+1)
+    return 100*((balance + held*close[last])/cash-1)
+
+
+def replay(bars, signal, cash=10000, costs=Costs(), periods=252, qty=None):
+    """Signal observed at close i, execution at open i+1, final position marked to close."""
+    _validate(cash, periods, len(bars), qty)
     if not signal.index.equals(bars.index):
         raise ValueError("Align signals with bars")
     opening,close = bars.open.to_numpy(),bars.close.to_numpy()
-    buys,sells = signal.buy.to_numpy(),signal.sell.to_numpy()
-    balance,held,paid,entry = cash,0,0,0
-    equity,charges,exposure = np.zeros((3,len(bars)))
-    fills,profits = [],[]
-    for i,price in enumerate(opening):
-        if i and held and sells[i-1]:
-            fee = costs.charge(price*held)
-            balance += price*held-fee
-            paid += fee
-            profits.append(price*held-fee-entry)
-            fills.append((bars.index[i],"sell",held,price,fee,profits[-1]))
-            held = 0
-        elif i and not held and buys[i-1] and not sells[i-1]:
-            capacity = costs.capacity(balance,price)
-            held = capacity if qty is None else min(capacity,qty)
-            if held:
-                fee = costs.charge(price*held)
-                entry = price*held+fee
-                balance -= entry
-                paid += fee
-                fills.append((bars.index[i],"buy",held,price,fee,None))
-        equity[i] = balance + held*close[i]
-        charges[i] = paid
-        exposure[i] = held>0
+    ledger, fills, profits = [], [], []
+    execute(opening,close,orders(signal.buy,signal.sell),cash,costs,qty,ledger=ledger)
+    equity, charges, exposure = np.zeros((3,len(bars)))
+    equity.fill(cash)
+    paid, held = 0, 0
+    for j, (i, side, shares, price, fee, profit, balance) in enumerate(ledger):
+        stop = ledger[j+1][0] if j+1 < len(ledger) else len(close)
+        held = shares if side=="buy" else 0
+        paid += fee
+        equity[i:stop] = balance + held*close[i:stop]
+        charges[i:stop] = paid
+        exposure[i:stop] = held>0
+        if profit is not None:
+            profits.append(profit)
+        fills.append((bars.index[i],side,shares,price,fee,profit))
     # Both start in cash on the first signal date, with first possible fill on bar two.
     count = costs.capacity(cash,opening[1])
     benchmark = cash + count*(close-opening[1])-costs.charge(count*opening[1])
@@ -147,12 +184,17 @@ def dimensions(paths, steps):
 def summarize(title, growth, start, note):
     if not math.isfinite(start) or start<=0:
         raise ValueError("Start must be positive")
-    values = start*np.c_[np.ones(len(growth)),growth.cumprod(axis=1)]
+    values = np.empty((len(growth),growth.shape[1]+1))
+    values[:,0] = 1
+    np.cumprod(growth,axis=1,out=values[:,1:])
+    values *= start
     if not np.isfinite(values).all() or (values<=0).any():
         raise ValueError("Simulation overflow. Reduce inputs.")
     lo,med,hi = np.percentile(values,[5,50,95],axis=0)
     final = values[:,-1]
-    worst = 100*(values/np.maximum.accumulate(values,axis=1)-1).min(axis=1)
+    peaks = np.maximum.accumulate(values,axis=1)
+    np.divide(values,peaks,out=peaks)
+    worst = 100*(peaks.min(axis=1)-1)
     metrics = {"Paths":len(final),"Steps":growth.shape[1],"Start":start,
                "Mean final":final.mean(),"Median final":med[-1],"P05 final":lo[-1],
                "P95 final":hi[-1],"Loss frequency %":100*np.mean(final<start),
@@ -195,10 +237,13 @@ def bootstrap(bars,paths=1000,steps=None,block=1,seed=42,*,method="circular"):
     rng = np.random.default_rng(seed)
     starts = len(r) if method=="circular" else len(r)-block+1
     draw = rng.integers(starts,size=(paths,math.ceil(steps/block)))
-    idx = (draw[:,:,None] + np.arange(block)).reshape(paths,-1)[:,:steps]
-    if method=="circular":
-        idx %= len(r)
-    sample = r[idx]
+    if block == 1:
+        sample = r[draw]
+    else:
+        if method=="circular":
+            r = np.concatenate((r,r[:block-1]))
+        windows = np.lib.stride_tricks.sliding_window_view(r,block)
+        sample = windows[draw].reshape(paths,-1)[:,:steps]
     title = "Block bootstrap" if block>1 else "Bootstrap"
     kind = method if block>1 else "independent"
     result = summarize(title,1+sample,bars.close.iloc[-1],
@@ -209,25 +254,51 @@ def bootstrap(bars,paths=1000,steps=None,block=1,seed=42,*,method="circular"):
     return result
 
 
+def _shuffles(bars, rng, runs, batch, include_original=False):
+    """Permute relative bars in bounded batches. Each row is one independent path."""
+    prices = bars[["open","high","low","close","volume"]].to_numpy(dtype=float)
+    relative = prices[1:,:4] / prices[:-1,3,None]
+    for offset in range(0,runs,batch):
+        size = min(batch, runs-offset)
+        order = np.stack([rng.permutation(len(relative)) for _ in range(size)])
+        first = int(include_original and offset == 0)
+        paths = np.empty((5,size+first,len(prices))).transpose(1,2,0)
+        if first:
+            paths[0] = prices
+        block = paths[first:]
+        block[:,0] = prices[0]
+        for i in range(4):
+            block[:,1:,i] = relative[:,i][order]
+        block[:,1:,4] = prices[1:,4][order]
+        previous = np.ones(order.shape)
+        np.cumprod(block[:,1:-1,3],axis=1,out=previous[:,1:])
+        previous *= prices[0,3]
+        for i in range(4):
+            block[:,1:,i] *= previous
+        yield paths
+
+
+def _frame(values, bars):
+    return pd.DataFrame(values, index=bars.index, columns=["open","high","low","close","volume"])
+
+
 def shuffled(bars, rng):
     """Permute return innovations and carry the associated relative OHLC and volume."""
-    bars = bars[["open","high","low","close","volume"]].astype(float)
-    order = rng.permutation(np.arange(1,len(bars)))
-    d = bars.copy()
-    columns = ["open","high","low","close"]
-    rel = bars[columns].div(bars.close.shift(),axis=0).to_numpy()[order]
-    prev = bars.close.iloc[0]*np.r_[1.,rel[:-1,3].cumprod()]
-    d.iloc[1:,:4] = rel*prev[:,None]
-    d.iloc[1:,4] = bars.volume.values[order]
-    return d
+    return _frame(next(_shuffles(bars,rng,1,1))[0], bars)
 
 
-def permutation(bars, score, runs=200, seed=42):
+def permutation(bars, score, runs=200, seed=42, *, _batch_score=None):
     if not 2<=runs<=10000:
         raise ValueError("Use 2..10000 shuffles")
-    observed = score(bars)
     rng = np.random.default_rng(seed)
-    scores = np.array([score(shuffled(bars,rng)) for _ in range(runs)])
+    if _batch_score is None:
+        observed = score(bars)
+        scores = np.array([score(shuffled(bars,rng)) for _ in range(runs)])
+    else:
+        batch = max(1, min(512, 100000//len(bars)))
+        blocks = _shuffles(bars,rng,runs,batch,include_original=True)
+        values = np.concatenate([_batch_score(block) for block in blocks])
+        observed, scores = values[0], values[1:]
     p = (1+np.sum(scores>=observed))/(runs+1)
     return Report("Permutation test",{"Observed net %":observed,"Shuffles":runs,
                   "Null mean %":scores.mean(),"Null P95 %":np.percentile(scores,95),

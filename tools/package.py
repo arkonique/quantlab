@@ -26,13 +26,21 @@ with ZipFile(archive,"w",compression=ZIP_DEFLATED) as bundle:
             bundle.write(root/file,file)
 with ZipFile(archive) as bundle:
     assert bundle.testzip() is None
+    assert bundle.read(wheel.name) == wheel.read_bytes()
 with ZipFile(wheel) as package:
     assert "quantlab1/QuantLab1-Manual.pdf" in package.namelist()
     assert "quantlab1/lesson.ql1" in package.namelist()
     assert package.testzip() is None
+    if "--release" in sys.argv:
+        for os_name,ext in (("win32","dll"),("darwin","dylib"),("linux","so")):
+            for arch in ("x86_64","arm64"):
+                name = f"core/indicators/_bin/ql1_{os_name}_{arch}.{ext}"
+                assert package.read(name) == (root/name).read_bytes()
+manual = dist/"QuantLab1-Manual.pdf"
+manual.write_bytes((root/"quantlab1"/manual.name).read_bytes())
 if "--reuse-wheel" not in sys.argv:
     (dist/"SHA256SUMS.txt").write_text("".join(
-        hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in (wheel,archive)),encoding="ascii")
+        hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in (wheel,archive,manual)),encoding="ascii")
 archive.with_suffix(".zip.sha256").write_bytes(
     (hashlib.sha256(archive.read_bytes()).hexdigest()+"  "+archive.name+"\n").encode("ascii"))
 print(archive)

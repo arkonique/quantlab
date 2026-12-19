@@ -1,6 +1,5 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth
 import pandas as pd
-import numpy as np
 
 
 class STO(Indicator):
@@ -67,49 +66,15 @@ class STO(Indicator):
     def required_columns(self):
         return [self.high_col, self.low_col, self.close_col]
 
-    # --- smoothing helpers ---
-    def _sma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        return s.rolling(window=n, min_periods=mp or n).mean()
-
-    def _ema(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        return s.ewm(span=n, adjust=self.adjust, min_periods=mp or n).mean()
-
-    def _rma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        # Wilder's smoothing
-        return s.ewm(alpha=1 / n, adjust=False, min_periods=mp or n).mean()
-
-    def _smooth(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        if self.method == "sma":
-            return self._sma(s, n, mp)
-        elif self.method == "ema":
-            return self._ema(s, n, mp)
-        else:
-            return self._rma(s, n, mp)
+    def _oscillator(self, high, low, price, source):
+        bottom = low.rolling(self.k_window).min()
+        span = high.rolling(self.k_window).max() - bottom
+        raw = (100.0 * (price-bottom)/span).where(span != 0, 0.0).clip(0.0, 100.0)
+        k = smooth(raw, self.k_smooth, self.method, self.adjust)
+        d = smooth(k, self.d_window, self.method, self.adjust)
+        out = pd.DataFrame({"k":k,"d":d}, index=source.index)
+        return out.where(source.notna().cumsum() >= self.min_periods) if self.min_periods > 0 else out
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        h = df[self.high_col].astype(float)
-        l = df[self.low_col].astype(float)
-        c = df[self.close_col].astype(float)
-
-        # Rolling highest high / lowest low
-        hh = h.rolling(window=self.k_window, min_periods=self.k_window).max()
-        ll = l.rolling(window=self.k_window, min_periods=self.k_window).min()
-
-        # Raw %K (handle division-by-zero when hh == ll)
-        rng = (hh - ll)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            raw_k = 100.0 * (c - ll) / rng
-        raw_k = raw_k.where(rng != 0, 0.0).clip(lower=0.0, upper=100.0)
-
-        # Smooth %K and %D
-        k = self._smooth(raw_k, self.k_smooth, self.k_smooth)
-        d = self._smooth(k, self.d_window, self.d_window)
-
-        out = pd.DataFrame({"k": k, "d": d}, index=df.index)
-
-        # Apply global min_periods mask for consistency with your framework
-        if self.min_periods and self.min_periods > 0:
-            valid = c.expanding().count() >= self.min_periods
-            out = out.where(valid, np.nan)
-
-        return out
+        h, l, c = (df[col].astype(float) for col in self.required_columns())
+        return self._oscillator(h, l, c, c)

@@ -1,4 +1,4 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth, bands
 import pandas as pd
 
 
@@ -52,36 +52,8 @@ class BOL(Indicator):
     def required_columns(self):
         return [self.column]
 
-    def _mid(self, s: pd.Series) -> pd.Series:
-        """Compute the middle band (SMA or EMA)."""
-        n, mp = self.window, self.min_periods
-        if self.method == "sma":
-            return s.rolling(window=n, min_periods=mp).mean()
-        else:
-            return s.ewm(span=n, adjust=self.adjust, min_periods=mp).mean()
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Compute Bollinger Bands.
-
-        Returns:
-            pd.DataFrame: Columns ['BOL.mid', 'BOL.upper', 'BOL.lower'] aligned to df.index.
-        """
         s = df[self.column].astype(float)
-        n, mp = self.window, self.min_periods
-
-        mid = self._mid(s)
-        std = s.rolling(window=n, min_periods=mp).std(ddof=self.ddof)
-
-        upper = mid + self.mult * std
-        lower = mid - self.mult * std
-
-        out = pd.DataFrame(
-            {
-                "mid": mid,
-                "upper": upper,
-                "lower": lower,
-            },
-            index=df.index,
-        )
-        return out
+        mid = smooth(s, self.window, self.method, self.adjust, self.min_periods)
+        std = s.rolling(self.window, min_periods=self.min_periods).std(ddof=self.ddof)
+        return bands(mid, self.mult*std)

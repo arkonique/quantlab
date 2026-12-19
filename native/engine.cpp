@@ -1,0 +1,74 @@
+// Finite row-major [path][bar] arrays supplied by core.indicators._engine.
+// ABI version changes whenever a function signature or buffer contract changes.
+#include <cmath>
+#include <limits>
+#include <algorithm>
+#if defined(_WIN32)
+#define API extern "C" __declspec(dllexport)
+#else
+#define API extern "C" __attribute__((visibility("default")))
+#endif
+
+API int ql_abi() { return 1; }
+
+static inline double update(double prev, double x, double alpha) {
+    return prev == x ? prev : (1.0 - alpha)*prev + alpha*x;
+}
+
+API void ql_ema(const double* x, double* y, int paths, int n, int window) {
+    const double a = 2.0/(window+1.0);
+    for (int j=0; j<paths; ++j, x+=n, y+=n) {
+        y[0] = x[0];
+        for (int i=1; i<n; ++i)
+            y[i] = update(y[i-1], x[i], a);
+    }
+}
+
+API void ql_rsi(const double* x, double* y, int paths, int n, int window,
+             const double* gains, const double* losses) {
+    const double a = 1.0/window;
+    for (int j=0; j<paths; ++j, x+=n, y+=n) {
+        std::fill_n(y, window, std::numeric_limits<double>::quiet_NaN());
+        double gain = gains[j], loss = losses[j];
+        for (int i=window; i<n; ++i) {
+            if (i>window) {
+                const double d = x[i]-x[i-1];
+                gain = update(gain, std::max(0.0,d), a);
+                loss = update(loss, std::max(0.0,-d), a);
+            }
+            if (loss == 0.0)
+                y[i] = gain == 0.0 ? std::numeric_limits<double>::quiet_NaN() : 100.0;
+            else
+                y[i] = 100.0 - 100.0/(1.0 + gain/loss);
+        }
+    }
+}
+
+// Decisions are still computed by QuantLab's interpreter, including sell priority.
+API int ql_scores(const double* open, const double* close, const unsigned char* buy,
+                const unsigned char* sell, int paths, int n, double initial, double fee,
+                double rate, double cap, double* result) {
+    for (int j=0; j<paths; ++j, open+=n, close+=n, buy+=n, sell+=n) {
+        double cash = initial, shares = 0;
+        for (int i=1; i<n; ++i) {
+            if (sell[i-1]) {
+                if (shares>0) {
+                    const double value = shares*open[i];
+                    cash += value-(fee+value*rate);
+                    shares = 0;
+                }
+            } else if (buy[i-1] && shares==0) {
+                shares = std::max(0.0, std::floor((cash-fee)/(open[i]*(1.0+rate))));
+                if (cap>0) shares = std::min(shares,cap);
+                if (shares >= 9007199254740992.0) return 0; // use Python integers
+                if (shares>0) {
+                    const double value = shares*open[i];
+                    cash -= value+(fee+value*rate);
+                }
+            }
+        }
+        result[j] = 100.0*((cash+shares*close[n-1])/initial-1.0);
+        if (!std::isfinite(result[j])) return 0;
+    }
+    return 1;
+}

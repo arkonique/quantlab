@@ -1,6 +1,5 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth
 import pandas as pd
-import numpy as np
 
 
 class MACD(Indicator):
@@ -53,28 +52,10 @@ class MACD(Indicator):
     def required_columns(self):
         return [self.column]
 
-    # --- helpers ---
-    def _ema(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        return s.ewm(span=n, adjust=self.adjust, min_periods=mp or n).mean()
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         s = df[self.column].astype(float)
-
-        # EMAs
-        ema_fast = self._ema(s, self.fast_window, self.fast_window)
-        ema_slow = self._ema(s, self.slow_window, self.slow_window)
-
-        macd_line = ema_fast - ema_slow
-        signal = self._ema(macd_line, self.signal_window, self.signal_window)
-
-        out = pd.DataFrame(
-            {"macd": macd_line, "signal": signal},
-            index=df.index,
-        )
-
-        # Global min_periods mask (defaults to slow_window)
-        if self.min_periods and self.min_periods > 0:
-            valid = s.expanding().count() >= self.min_periods
-            out = out.where(valid, np.nan)
-
-        return out
+        line = (smooth(s, self.fast_window, "ema", self.adjust)
+                - smooth(s, self.slow_window, "ema", self.adjust))
+        signal = smooth(line, self.signal_window, "ema", self.adjust)
+        out = pd.DataFrame({"macd":line,"signal":signal}, index=df.index)
+        return out.where(s.notna().cumsum() >= self.min_periods) if self.min_periods > 0 else out

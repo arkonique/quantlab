@@ -1,6 +1,5 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth
 import pandas as pd
-import numpy as np
 
 
 class PEV(Indicator):
@@ -37,7 +36,7 @@ class PEV(Indicator):
         self.column = column
         self.method = method.lower()
         if self.method not in {"sma", "ema", "close"}:
-            raise ValueError("PEV: method must be one of {'sma','ema','close'}.")
+            raise ValueError(self.slug.upper()+": method must be one of {'sma','ema','close'}.")
 
         # Resolve symmetric/asymmetric percentages
         if up_percent is None and down_percent is None:
@@ -54,34 +53,12 @@ class PEV(Indicator):
     def required_columns(self):
         return [self.column]
 
-    # --- helpers ---
-    def _mid(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        if self.method == "sma":
-            return s.rolling(window=n, min_periods=mp or n).mean()
-        elif self.method == "ema":
-            return s.ewm(span=n, adjust=self.adjust, min_periods=mp or n).mean()
-        else:  # 'close'
-            return s.astype(float)
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        s = df[self.column].astype(float)
-        n, mp = self.window, self.min_periods
+        return self._bands(df[self.column], self.up_percent, self.down_percent)
 
-        mid = self._mid(s, n, mp)
-        upper = mid * (1.0 + self.up_percent)
-        lower = mid * (1.0 - self.down_percent)
-
-        out = pd.DataFrame(
-            {
-                "mid": mid,
-                "upper": upper,
-                "lower": lower,
-            },
-            index=df.index,
-        )
-
-        if self.min_periods and self.min_periods > 0:
-            valid = s.expanding().count() >= self.min_periods
-            out = out.where(valid, np.nan)
-
-        return out
+    def _bands(self, series, up, down):
+        s = series.astype(float)
+        mid = smooth(s, self.window, self.method, self.adjust, self.min_periods or self.window)
+        if self.min_periods > 0:
+            mid = mid.where(s.notna().cumsum() >= self.min_periods)
+        return pd.DataFrame({"mid":mid,"upper":mid*(1+up),"lower":mid*(1-down)}, index=s.index)

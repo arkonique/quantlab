@@ -1,4 +1,5 @@
 from ..base import Indicator, IndicatorType
+from .._engine import moving
 import pandas as pd
 
 
@@ -32,6 +33,8 @@ class EMA(Indicator):
         Returns:
             pd.Series: EMA values aligned to df.index.
         """
-        ema = df[self.column].ewm(span=self.window, adjust=self.adjust).mean()
+        ema = None if self.adjust else moving(df[self.column],self.window)
+        if ema is None:
+            ema = df[self.column].ewm(span=self.window, adjust=self.adjust).mean()
         ema.name = f"EMA({self.window})"
         return ema

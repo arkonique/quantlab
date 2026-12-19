@@ -46,40 +46,30 @@ class PHL(Indicator):
         return [self.high_col, self.low_col]
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        h = df[self.high_col].astype(float).to_numpy()
-        l = df[self.low_col].astype(float).to_numpy()
-        n = len(h)
+        left, right = self.left, self.right
+        def pivots(series, compare, extreme):
+            values = series.to_numpy(dtype=float, na_value=np.nan)
+            out = np.full(len(values), np.nan)
+            if len(values) <= left + right:
+                return out
+            centers = values[left:-right]
+            if max(left, right) <= 16:
+                valid = np.ones(len(centers), dtype=bool)
+                for i in range(left + right + 1):
+                    if i != left:
+                        valid &= compare(centers, values[i:i+len(centers)])
+            else:
+                roll = pd.Series(values)
+                before = extreme(roll.rolling(left)).to_numpy()[left-1:-right-1]
+                after = extreme(roll.rolling(right)).to_numpy()[left+right:]
+                valid = compare(centers, before) & compare(centers, after)
+            np.copyto(out[left:-right], centers, where=valid)
+            return out
 
-        ph = np.full(n, np.nan, dtype=float)
-        pl = np.full(n, np.nan, dtype=float)
-
-        L, R = self.left, self.right
-
-        for i in range(n):
-            li = i - L
-            ri = i + R
-            if li < 0 or ri >= n:
-                continue
-
-            # windows excluding the center bar
-            h_left = h[li:i]
-            h_right = h[i + 1 : ri + 1]
-            l_left = l[li:i]
-            l_right = l[i + 1 : ri + 1]
-
-            # Pivot High: strictly greater than all neighbors
-            if h_left.size and h_right.size and np.all(h[i] > h_left) and np.all(h[i] > h_right):
-                ph[i] = h[i]
-
-            # Pivot Low: strictly less than all neighbors
-            if l_left.size and l_right.size and np.all(l[i] < l_left) and np.all(l[i] < l_right):
-                pl[i] = l[i]
-
-        out = pd.DataFrame({"high": ph, "low": pl}, index=df.index)
-
-        # Apply min_periods: avoid emitting near edges
-        if self.min_periods and self.min_periods > 0:
-            valid = df[self.high_col].expanding().count() >= self.min_periods
-            out = out.where(valid, np.nan)
-
-        return out
+        high, low = df[self.high_col], df[self.low_col]
+        ph = pivots(high, np.greater, lambda r: r.max())
+        pl = pivots(low, np.less, lambda r: r.min())
+        if self.min_periods > 0:
+            early = np.cumsum(high.notna().to_numpy()) < self.min_periods
+            ph[early] = pl[early] = np.nan
+        return pd.DataFrame({"high": ph, "low": pl}, index=df.index)

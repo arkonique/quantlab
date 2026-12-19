@@ -1,4 +1,5 @@
 """Public session API shared by the interactive shell and Python."""
+from bisect import bisect_left
 from dataclasses import dataclass, field
 import json
 import math
@@ -8,11 +9,12 @@ import re
 import numpy as np
 import pandas as pd
 
+from core.indicators import _engine
 from . import data
 from .depth import profile
 from .routing import resolve, sources
-from .research import Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
-from .studies import Study, TEMPLATE, RESERVED, Variables, signals
+from .research import _validate, execute, orders, Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
+from .studies import batchable, Study, TEMPLATE, RESERVED, Variables, signals
 
 
 @dataclass
@@ -285,28 +287,67 @@ class Lab:
         return self.label(block_bootstrap(self.market.raw,block,**kwargs))
 
     def permutation(self, name, runs=200, seed=42, cash=10000, qty=None):
+        market = self.market
+        _validate(cash,self.periods,len(market.raw),qty)
         def score(raw):
-            d = self.market.calculate(raw)
-            result = replay(raw,self.signals(name,d),cash,self.costs,self.periods,qty)
-            return result.metrics["Net return %"]
-        r = permutation(self.market.raw,score,runs,seed)
+            sig = self.signals(name,market.calculate(raw))
+            return execute(raw.open.to_numpy(),raw.close.to_numpy(),orders(sig.buy,sig.sell),
+                           cash,self.costs,qty)
+
+        def score_many(block):
+            # One column per shuffled path. Time remains the rolling/ewm axis.
+            fields = {k:pd.DataFrame(block[:,:,i].T) for i,k in enumerate((*data.OHLC,"volume"))}
+            for study in market.studies.values():
+                values = study.compute(fields)
+                if np.isinf(values.to_numpy()).any():
+                    values = values.replace([np.inf,-np.inf],np.nan)
+                fields[study.name] = values
+            sig = self.signals(name,fields)
+            buy,sell = (sig[k].to_numpy().T for k in ("buy","sell"))
+            if type(self.costs) is Costs:
+                result = _engine.returns(block[:,:,0],block[:,:,3],buy,sell,cash,
+                                         self.costs.fee,self.costs.rate,qty)
+                if result is not None:
+                    return result
+            return [execute(path[:,0],path[:,3],orders(b,s),cash,self.costs,qty)
+                    for path,b,s in zip(block,buy,sell)]
+
+        use_batch = name in self.rules and batchable(market.studies.values(),self.rules[name],self.variables)
+        r = permutation(market.raw,score,runs,seed,_batch_score=score_many if use_batch else None)
         r.note += f" | Capital {cash:g}, {self.costs}"
         return self.label(r,name)
 
     def walk(self, names, train, test, cash=10000):
         if min(train,test)<2 or train+test>len(self.frame) or not names:
             raise ValueError("Need candidates and enough bars for training and test windows")
-        signals_by_name = {name:self.signals(name) for name in names}
+        _validate(cash,self.periods,train,None)
+        opening,close = self.market.raw.open.to_numpy(),self.market.raw.close.to_numpy()
+        decisions = {}
+        first = {}
+        # Each fold starts in cash. Search the affordable entries once per rule.
+        affordable = (cash-self.costs.fee)/(opening[1:]*(1+self.costs.rate)) >= 1
+        for name in names:
+            sig = self.signals(name)
+            decisions[name] = orders(sig.buy,sig.sell)
+            first[name] = np.flatnonzero(affordable & sig.buy.to_numpy()[:-1] &
+                                         ~sig.sell.to_numpy()[:-1]).tolist()
         rows = []
         def score(name, lo, hi):
-            return replay(self.market.raw.iloc[lo:hi],signals_by_name[name].iloc[lo:hi],
-                          cash,self.costs,self.periods).metrics["Net return %"]
-        for mid in range(train,len(self.frame)-test+1,test):
+            entries = first[name]
+            i = bisect_left(entries,lo)
+            if i == len(entries) or entries[i] >= hi-1:
+                return 0.0
+            return execute(opening,close,decisions[name],cash,self.costs,lo=entries[i],hi=hi)
+        opening,close = opening.tolist(),close.tolist()
+        starts = range(train,len(self.frame)-test+1,test)
+        for mid in starts:
             training = {n:score(n,mid-train,mid) for n in names}
             best = max(training,key=training.get)
-            rows.append(dict(start=self.frame.index[mid],end=self.frame.index[mid+test-1],
-                             rule=best,train=training[best],test=score(best,mid,mid+test)))
-        df = pd.DataFrame(rows)
+            rows.append((best,training[best],score(best,mid,mid+test)))
+        index = self.frame.index
+        df = pd.DataFrame(rows,columns=["rule","train","test"])
+        df.insert(0,"end",index.take(np.asarray(starts)+test-1))
+        df.insert(0,"start",index.take(starts))
         return self.label(Report("Walk-forward",{"Folds":len(df),"Mean test %":df.test.mean(),
                     "Worst test %":df.test.min()},[panel("Net return by fold (%)",df[["train","test"]],"bar")],
                     df, f"Rank by training return. Each window starts flat with {cash:g}. Descriptive average."))

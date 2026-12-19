@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, Iterable
 from enum import Enum
 import inspect, re
+import pandas as pd
 
 class IndicatorType(str, Enum):
     LINE    = "line"      # continuous line (SMA, EMA, RSI, ...)
@@ -78,3 +79,25 @@ class Indicator(ABC):
 def _to_slug(name: str) -> str:
     s1 = re.sub("(.)([A-Z][a-z]+)", r"\1_\2", name)
     return re.sub("([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+
+def smooth(s, window, method, adjust=False, min_periods=None):
+    """Trailing means used by the channel and oscillator indicators."""
+    mp = window if min_periods is None else min_periods
+    if method == "sma":
+        return s.rolling(window, min_periods=mp).mean()
+    if method == "ema":
+        return s.ewm(span=window, adjust=adjust, min_periods=mp).mean()
+    if method == "rma":
+        return s.ewm(alpha=1/window, adjust=False, min_periods=mp).mean()
+    if method == "close":
+        return s
+    raise ValueError("Unknown smoothing method")
+
+
+def true_range(high, low, close):
+    prev = close.shift()
+    return pd.concat([high-low, (high-prev).abs(), (low-prev).abs()], axis=1).max(axis=1)
+
+
+def bands(mid, width):
+    return pd.DataFrame({"mid":mid, "upper":mid+width, "lower":mid-width})

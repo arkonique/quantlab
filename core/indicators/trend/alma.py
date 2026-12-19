@@ -63,12 +63,12 @@ class ALMA(Indicator):
         return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
+        from .wma import weighted
         s = df[self.column].astype(float)
-
-        # Rolling weighted sum
-        def _alma(x: np.ndarray) -> float:
-            return float(np.dot(x, self._weights))
-
-        alma = s.rolling(window=self.window, min_periods=self.min_periods).apply(_alma, raw=True)
+        if self.min_periods == self.window:
+            alma = weighted(s, self._weights)
+        else:
+            alma = s.rolling(self.window, min_periods=self.min_periods).apply(
+                np.dot, args=(self._weights,), raw=True)
         alma.name = f"ALMA({self.window},{self.offset},{self.sigma})"
         return alma

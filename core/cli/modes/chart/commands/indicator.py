@@ -1,44 +1,11 @@
 from __future__ import annotations
-import re
-import sys
-import os
 import inspect
-import pkgutil
-import importlib
+import re
+from enum import Enum
 from typing import Dict, Any, List, Tuple, Optional
 from ....registry import Command
+from .print import _print_table
 
-# ---- pretty table helper (rich → tabulate → plain text) ----
-def _print_table(headers: List[str], rows: List[List[str]]) -> None:
-    try:
-        from rich.console import Console
-        from rich.table import Table
-        console = Console()
-        table = Table(show_header=True, header_style="bold")
-        for h in headers:
-            table.add_column(h)
-        for r in rows:
-            table.add_row(*[str(x) for x in r])
-        console.print(table)
-        return
-    except Exception:
-        pass
-    try:
-        from tabulate import tabulate
-        print(tabulate(rows, headers=headers, tablefmt="github"))
-        return
-    except Exception:
-        pass
-    widths = [max(len(str(x)) for x in col) for col in zip(*([headers] + rows))] if rows else [len(h) for h in headers]
-    def fmt(row: List[str]) -> str:
-        return "  ".join(str(x).ljust(w) for x, w in zip(row, widths))
-    print(fmt(headers))
-    print("  ".join("-" * w for w in widths))
-    for r in rows:
-        print(fmt(r))
-# -----------------------------------------------------------
-
-# ---------- indicator parsing for "i <slug>[:v1[:v2...]][,k=v...]" ----------
 def _cast_atom(v: str) -> Any:
     v = v.strip()
     if re.fullmatch(r"-?\d+", v):
@@ -52,168 +19,37 @@ def _cast_atom(v: str) -> Any:
         return None
     return v
 
-def _get_param_order_from_init(func) -> List[str]:
-    sig = inspect.signature(func)
-    names = []
-    for name, param in sig.parameters.items():
-        if name == "self":
-            continue
-        if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
-            continue
-        names.append(name)
-    return names
-
 def _introspect_param_order_via_class(cls) -> List[str]:
-    init = getattr(cls, "__init__", None)
-    if not callable(init):
-        return []
-    return _get_param_order_from_init(init)
+    return [p.name for p in inspect.signature(cls.__init__).parameters.values()
+            if p.name != "self" and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
 
-# --- package discovery helpers ---
-def _ensure_core_on_sys_path():
-    cwd = os.getcwd()
-    if cwd not in sys.path:
-        sys.path.insert(0, cwd)
-
-def _import_indicator_base():
-    IndicatorBase = None
-    IndicatorType = None
-    for mod in ("core.indicators.base", "core.indicators"):
-        try:
-            m = importlib.import_module(mod)
-            if hasattr(m, "Indicator") and IndicatorBase is None:
-                IndicatorBase = getattr(m, "Indicator")
-            if hasattr(m, "IndicatorType") and IndicatorType is None:
-                IndicatorType = getattr(m, "IndicatorType")
-        except Exception:
-            continue
-    return IndicatorBase, IndicatorType
-
-def _walk_indicator_modules(debug: bool = False) -> List[str]:
-    imported: List[str] = []
-    try:
-        pkg = importlib.import_module("core.indicators")
-    except Exception as e:
-        if debug:
-            print(f"[i list] Cannot import 'core.indicators': {e}")
-        return imported
-
-    if not hasattr(pkg, "__path__"):
-        if debug:
-            print("[i list] 'core.indicators' has no __path__ (not a package?)")
-        return imported
-
-    for m in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
-        mod_name = m.name
-        try:
-            importlib.import_module(mod_name)
-            imported.append(mod_name)
-        except Exception as e:
-            if debug:
-                print(f"[i list] Skipped {mod_name}: {e}")
-            continue
-    return imported
-
-def _derive_category_from_module(mod_name: str) -> str:
-    parts = mod_name.split(".")
-    try:
-        idx = parts.index("indicators")
-        if idx + 1 < len(parts):
-            return parts[idx + 1]
-    except ValueError:
-        pass
-    return ""
 
 def _indicator_type_to_str(t, IndicatorTypeEnum=None) -> str:
-    """
-    Normalize indicator_type to a friendly string.
-    Accepts:
-      - Enum value (IndicatorType.*)  -> lowercased name
-      - str ("line", "band", ...)     -> lowercased
-      - anything else / missing       -> ""
-    """
-    if t is None:
-        return ""
-    # Enum from your base
-    try:
-        import enum
-        if isinstance(t, enum.Enum):
-            return str(t.name).lower()
-    except Exception:
-        pass
-    # Match specific enum class if provided
-    if IndicatorTypeEnum is not None:
-        try:
-            if isinstance(t, IndicatorTypeEnum):
-                return str(t.name).lower()
-        except Exception:
-            pass
-    # String fallback
-    if isinstance(t, str):
-        return t.strip().lower()
-    # Last resort: repr tail
-    s = str(t)
-    if "." in s:
-        s = s.split(".")[-1]
-    return s.strip().lower()
+    if isinstance(t, Enum):
+        return t.name.lower()
+    label = str(t) if t is not None else ""
+    return (label if isinstance(t,str) else label.split(".")[-1]).strip().lower()
+
 
 def _collect_indicator_classes(debug: bool = False) -> List[Tuple[str, str, str, type]]:
-    """
-    Returns list of (slug, category, type_str, class).
-    - slug from class.slug (lowercased)
-    - category from class.category or derived from module path
-    - type_str from class.indicator_type (enum or str) normalized
-    """
-    _ensure_core_on_sys_path()
-    IndicatorBase, IndicatorTypeEnum = _import_indicator_base()
-    if IndicatorBase is None:
-        if debug:
-            print("[i list] Could not find core.indicators.base.Indicator")
-        return []
-
-    imported = _walk_indicator_modules(debug=debug)
-
-    def all_subclasses(cls):
-        seen = set()
-        stack = list(cls.__subclasses__())
-        out = []
-        while stack:
-            sub = stack.pop()
-            if sub in seen: continue
-            seen.add(sub); out.append(sub); stack.extend(sub.__subclasses__())
-        return out
-
-    items: List[Tuple[str, str, str, type]] = []
-    for cls in all_subclasses(IndicatorBase):
-        slug = getattr(cls, "slug", None)
-        if not slug:
-            continue
-        slug = str(slug).lower().strip()
-        mod = getattr(cls, "__module__", "") or ""
-        category = (getattr(cls, "category", None) or _derive_category_from_module(mod) or "").strip()
-        ind_type = _indicator_type_to_str(getattr(cls, "indicator_type", None), IndicatorTypeEnum)
-        items.append((slug, category, ind_type, cls))
-
-    # Dedup by slug (last import wins)
-    dedup: Dict[str, Tuple[str, str, type]] = {}
-    for slug, cat, tstr, cls in items:
-        dedup[slug] = (cat, tstr, cls)
-
+    from core.indicators import discover_all
+    from core.indicators.base import Indicator as Base
+    imported = discover_all()
     if debug:
         print(f"[i list] Imported modules: {len(imported)}")
         for name in imported:
             print(f"  - {name}")
-        print(f"[i list] Discovered indicators: {len(dedup)}")
+        print(f"[i list] Discovered indicators: {len(Base._registry)}")
+    return [(slug, cls.category, _indicator_type_to_str(cls.indicator_type), cls)
+            for slug,cls in sorted(Base._registry.items())]
 
-    # Return sorted by slug
-    return [(slug, dedup[slug][0], dedup[slug][1], dedup[slug][2]) for slug in sorted(dedup.keys())]
 
 def _resolve_indicator_class(slug: str) -> Optional[type]:
-    slug = (slug or "").lower().strip()
-    for s, _cat, _typ, cls in _collect_indicator_classes(debug=False):
-        if s == slug:
-            return cls
-    return None
+    from core.indicators import discover_all
+    from core.indicators.base import Indicator as Base
+    discover_all()
+    return Base._registry.get((slug or "").lower().strip())
+
 
 def parse_indicator_token(token: str) -> Dict[str, Any]:
     token = token.strip()
@@ -254,18 +90,6 @@ def parse_indicator_token(token: str) -> Dict[str, Any]:
     display_name = (getattr(cls, "name", None) if cls else None) or slug.upper()
     if "window" in params and params["window"] is not None:
         display_name += f"({params['window']})"
-
-    # optional sanity via IndicatorBase.create, if available
-    try:
-        from core.indicators.base import Indicator as IndicatorBase
-        create = getattr(IndicatorBase, "create", None)
-        if callable(create):
-            try:
-                create(slug, **params)
-            except Exception:
-                pass
-    except Exception:
-        pass
 
     return {"slug": slug, "params": params, "name": display_name}
 

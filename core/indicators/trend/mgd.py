@@ -1,6 +1,7 @@
 from ..base import Indicator, IndicatorType
 import pandas as pd
 import numpy as np
+from math import isfinite, isnan
 
 
 class MGD(Indicator):
@@ -58,31 +59,24 @@ class MGD(Indicator):
         # Seed value at first full window
         sma_n = s.rolling(window=n, min_periods=n).mean()
         seed_idx = sma_n.first_valid_index()
-        mgd = pd.Series(np.nan, index=s.index, dtype="float64")
-
-        if seed_idx is None:
-            mgd.name = f"MGD({n})"
-            return mgd
-
-        seed_pos = s.index.get_loc(seed_idx)
-        mgd.iat[seed_pos] = sma_n.loc[seed_idx] if self.seed == "sma" else s.loc[seed_idx]
-
-        # Recursive calculation
-        for i in range(seed_pos + 1, len(s)):
-            prev = mgd.iat[i - 1]
-            price = s.iat[i]
-            if np.isnan(price) or np.isnan(prev):
-                mgd.iat[i] = np.nan
-                continue
-
-            ratio = price / prev if prev != 0 else 1.0
-            denom = n * (ratio ** 4) if np.isfinite(ratio) else n
-            denom = denom if denom != 0 and np.isfinite(denom) else n
-            mgd.iat[i] = prev + (price - prev) / denom
-
-        # Apply min_periods mask
-        if self.min_periods and self.min_periods > 0:
-            mgd = mgd.where(s.expanding().count() >= self.min_periods)
-
-        mgd.name = f"MGD({n})"
-        return mgd
+        values = np.full(len(s), np.nan)
+        if seed_idx is not None:
+            start = s.index.get_loc(seed_idx)
+            prices = s.tolist()
+            prev = values[start] = float(sma_n.loc[seed_idx]) if self.seed == "sma" else prices[start]
+            for i in range(start+1, len(s)):
+                price = prices[i]
+                if isnan(price) or isnan(prev):
+                    break
+                ratio = price / prev if prev else 1.0
+                try:
+                    denom = n * ratio**4
+                except OverflowError:
+                    denom = n
+                if denom == 0 or not isfinite(denom):
+                    denom = n
+                prev += (price-prev) / denom
+                values[i] = prev
+            if self.min_periods > n:
+                values[s.notna().to_numpy().cumsum() < self.min_periods] = np.nan
+        return pd.Series(values, index=s.index, name=f"MGD({n})")

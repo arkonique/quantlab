@@ -10,7 +10,15 @@ Internet access is required. The scripts cover x86-64 and ARM64 on modern Window
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.1.1-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.2.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+
+## Calculation engine
+
+The release ZIP and SDK wheel include optional C++ libraries for x86-64 and ARM64 on Windows, macOS and Linux. No compiler is needed to use the release. Type `paths` in the shell or use `quantlab1.engine()` in Python to see the active backend.
+
+The native engine handles standard EMA and Wilder RSI on finite prices, and next-open trade simulation for compatible permutation batches. The shell and Python use the same strategy interpreter. Adjusted EMAs, custom RSI warmups, missing prices and unsupported operations retain their Python implementations. The McGinley Dynamic improvement works on either backend. A missing or incompatible library selects Python automatically. Set `QUANTLAB1_ENGINE=python` to force the portable backend.
+
+For a source checkout, run `python native/build.py` before starting QuantLab or building the wheel to include a local accelerator. This requires a C++11 compiler (MSVC Build Tools on Windows, Apple Clang on macOS, or GCC/Clang on Linux). A source checkout without this step uses Python. Run `python -m unittest discover -s tests -q` to test and `python tools/benchmark_engine.py` for a local timing comparison.
 
 ## Run a lesson
 

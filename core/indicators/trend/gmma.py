@@ -1,6 +1,5 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth
 import pandas as pd
-import numpy as np
 
 
 class GMMA(Indicator):
@@ -59,28 +58,12 @@ class GMMA(Indicator):
     def required_columns(self):
         return [self.column]
 
-    def _ema(self, s: pd.Series, n: int) -> pd.Series:
-        # per-line min_periods = n so each line starts after its own window
-        return s.ewm(span=n, adjust=self.adjust, min_periods=n).mean()
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         s = df[self.column].astype(float)
-
-        out_cols: dict[str, pd.Series] = {}
-
-        # Short-term bundle
-        for n in self.short_windows:
-            out_cols[f"s{n}"] = self._ema(s, n)
-
-        # Long-term bundle
-        for n in self.long_windows:
-            out_cols[f"l{n}"] = self._ema(s, n)
-
-        out = pd.DataFrame(out_cols, index=df.index)
-
-        # Optional global min_periods mask (in addition to per-line windows)
-        if self.min_periods is not None and self.min_periods > 0:
-            mask = s.expanding().count() >= int(self.min_periods)
-            out = out.where(mask, np.nan)
-
+        columns = {f"{prefix}{n}":smooth(s,n,"ema",self.adjust)
+                   for prefix,windows in (("s",self.short_windows),("l",self.long_windows))
+                   for n in windows}
+        out = pd.DataFrame(columns,index=df.index)
+        if self.min_periods and self.min_periods > 0:
+            out = out.where(s.notna().cumsum() >= int(self.min_periods))
         return out

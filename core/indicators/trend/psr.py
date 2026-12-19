@@ -64,101 +64,38 @@ class PSR(Indicator):
         if self.start == "short":
             return 1, False
 
-        # 'auto': look for the first directional bar that breaks prior extremes
-        for i in range(1, n):
-            if h.iat[i] > h.iat[i - 1] and l.iat[i] >= l.iat[i - 1]:
-                return i, True
-            if l.iat[i] < l.iat[i - 1] and h.iat[i] <= h.iat[i - 1]:
-                return i, False
-        # No direction has been confirmed yet.
-        return n, True
+        high, low = h.to_numpy(), l.to_numpy()
+        up = (high[1:] > high[:-1]) & (low[1:] >= low[:-1])
+        down = (low[1:] < low[:-1]) & (high[1:] <= high[:-1])
+        positions = np.flatnonzero(up | down)
+        return (int(positions[0])+1, bool(up[positions[0]])) if len(positions) else (n, True)
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
-        h = df[self.high_col].astype(float)
-        l = df[self.low_col].astype(float)
+        h, l = (df[c].astype(float) for c in self.required_columns())
         n = len(df)
-
-        sar = np.full(n, np.nan, dtype=float)
-        if n < 2:
-            out = pd.Series(sar, index=df.index, name="Parabolic SAR")
-            return out
-
-        start_idx, up = self._detect_initial_trend(h, l)
-
-        if start_idx == n:
-            return pd.Series(sar, index=df.index, name="Parabolic SAR")
-
-        # Initialize EP (extreme point), SAR (initial), AF
-        if up:
-            ep = h.iloc[: start_idx + 1].max()  # highest high so far
-            sar_val = l.iat[start_idx - 1]      # prior low
-        else:
-            ep = l.iloc[: start_idx + 1].min()  # lowest low so far
-            sar_val = h.iat[start_idx - 1]      # prior high
-
-        af = self.step
-
-        # Write the first SAR
-        sar[start_idx] = sar_val
-
-        # Main loop
-        for i in range(start_idx + 1, n):
-            prev_sar = sar[i - 1]
-            if np.isnan(prev_sar):
-                prev_sar = sar_val
-
-            # Update SAR toward EP
-            sar_candidate = prev_sar + af * (ep - prev_sar)
-
-            # Apply bounds (prevent SAR from intruding into the last 1–2 bars of the opposite extreme)
-            if up:
-                # SAR cannot be above the last two lows
-                if i - 1 >= 0:
-                    sar_candidate = min(sar_candidate, l.iat[i - 1])
-                if i - 2 >= 0:
-                    sar_candidate = min(sar_candidate, l.iat[i - 2])
-            else:
-                # SAR cannot be below the last two highs
-                if i - 1 >= 0:
-                    sar_candidate = max(sar_candidate, h.iat[i - 1])
-                if i - 2 >= 0:
-                    sar_candidate = max(sar_candidate, h.iat[i - 2])
-
-            # Check for reversal
-            if up and l.iat[i] < sar_candidate:
-                # reverse to downtrend
-                up = False
-                sar_val = ep                     # on reversal, SAR = prior EP
-                sar[i] = sar_val
-                af = self.step                   # reset AF
-                ep = l.iat[i]                    # new EP = current low
-            elif (not up) and h.iat[i] > sar_candidate:
-                # reverse to uptrend
-                up = True
-                sar_val = ep
-                sar[i] = sar_val
-                af = self.step
-                ep = h.iat[i]
-            else:
-                # no reversal: accept candidate
-                sar_val = sar_candidate
-                sar[i] = sar_val
-
-                # Update EP and AF in trend direction
+        sar = np.full(n, np.nan)
+        start, up = self._detect_initial_trend(h, l) if n >= 2 else (n, True)
+        if start < n:
+            high, low = h.tolist(), l.tolist()
+            ep = float(h.iloc[:start+1].max() if up else l.iloc[:start+1].min())
+            value = sar[start] = low[start-1] if up else high[start-1]
+            af = self.step
+            for i in range(start+1, n):
+                candidate = value + af * (ep - value)
+                # Bound the stop by the last two bars before checking for reversal.
                 if up:
-                    if h.iat[i] > ep:
-                        ep = h.iat[i]
-                        af = min(af + self.step, self.max_af)
+                    candidate = min(candidate, low[i-1], low[i-2])
                 else:
-                    if l.iat[i] < ep:
-                        ep = l.iat[i]
+                    candidate = max(candidate, high[i-1], high[i-2])
+                if (low[i] < candidate if up else high[i] > candidate):
+                    up = not up
+                    value, ep, af = ep, high[i] if up else low[i], self.step
+                else:
+                    value = candidate
+                    if (high[i] > ep if up else low[i] < ep):
+                        ep = high[i] if up else low[i]
                         af = min(af + self.step, self.max_af)
-
-        out = pd.Series(sar, index=df.index, name="Parabolic SAR")
-
-        # Enforce min_periods behavior
-        if self.min_periods is not None and self.min_periods > 0:
-            mask = pd.Series(np.arange(n), index=df.index).expanding().count() >= self.min_periods
-            out = out.where(mask, np.nan)
-
-        return out
+                sar[i] = value
+        if self.min_periods and self.min_periods > 1:
+            sar[:self.min_periods-1] = np.nan
+        return pd.Series(sar, index=df.index, name="Parabolic SAR")

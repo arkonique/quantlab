@@ -44,38 +44,18 @@ class RMA(Indicator):
         if len(arr) < n:
             return pd.Series(out, index=s.index)
 
-        # Initial SMA over the first n values
-        init = np.nanmean(arr[:n])
-        out[n - 1] = init
-
+        # A missing observation propagates through later recursive values.
+        prev = out[n-1] = float(np.nanmean(arr[:n]))
         alpha = 1.0 / n
-        # Recursive update
-        for i in range(n, len(arr)):
-            prev = out[i - 1]
-            x = arr[i]
-            if np.isnan(prev) or np.isnan(x):
-                out[i] = np.nan
-            else:
-                out[i] = prev + alpha * (x - prev)
-
+        for i, price in enumerate(arr[n:].tolist(), n):
+            prev += alpha * (price - prev)
+            out[i] = prev
         return pd.Series(out, index=s.index)
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
-        """
-        Compute Wilder's Moving Average (RMA).
-
-        Returns:
-            pd.Series: RMA values aligned to df.index.
-        """
         n = self.window
         s = df[self.column].astype(float)
-
-        if self.seed == "first":
-            # Equivalent to EMA with alpha=1/n and recursive weighting
-            rma = s.ewm(alpha=1.0 / n, adjust=False).mean()
-        else:
-            # Wilder's original: seed with SMA(n)
-            rma = self._rma_sma_seed(s, n)
-
+        rma = (s.ewm(alpha=1/n, adjust=False).mean() if self.seed == "first"
+               else self._rma_sma_seed(s, n))
         rma.name = f"RMA({n})"
         return rma

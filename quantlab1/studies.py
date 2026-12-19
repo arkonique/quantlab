@@ -1,5 +1,6 @@
 """Indicator catalog, custom scripts and a small, non-evaluating rule grammar."""
 import ast
+from functools import lru_cache
 import inspect
 import operator
 from pathlib import Path
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from core.indicators import discover_all
-from core.indicators.base import Indicator
+from core.indicators.base import Indicator, true_range
 from core.indicators.trend.rma import RMA
 
 discover_all()
@@ -25,26 +26,25 @@ def compute(df, window=15):
 
 
 def atr(df, window=14):
-    prev = df.close.shift()
-    tr = pd.concat([df.high-df.low, (df.high-prev).abs(), (df.low-prev).abs()], axis=1).max(axis=1)
+    tr = true_range(df.high, df.low, df.close)
     return RMA(window).compute(tr.to_frame("close"))
 
 
 def momentum(df, window=10):
-    return df.close.pct_change(window)
+    return df["close"].pct_change(window)
 
 
 def rv(df, window=20, periods=252):
-    return df.close.pct_change().rolling(window).std() * np.sqrt(periods)
+    return df["close"].pct_change().rolling(window).std() * np.sqrt(periods)
 
 
 def breakout(df, window=20):
-    return df.high.shift().rolling(window).max()
+    return df["high"].shift().rolling(window).max()
 
 
 def zscore(df, window=20):
-    roll = df.close.rolling(window)
-    return (df.close-roll.mean())/roll.std()
+    roll = df["close"].rolling(window)
+    return (df["close"]-roll.mean())/roll.std()
 
 
 EXTRA = {"atr":atr, "momentum":momentum, "rv":rv, "priorhigh":breakout, "zscore":zscore}
@@ -134,6 +134,14 @@ OPS = {ast.Add:operator.add, ast.Sub:operator.sub, ast.Mult:operator.mul, ast.Di
        ast.Eq:operator.eq, ast.NotEq:operator.ne}
 
 
+@lru_cache(maxsize=256)
+def _parse(expr):
+    expr = re.sub(r"(?<![<>=!])=(?!=)", "==", expr.lower())
+    if len(expr)>1024:
+        raise ValueError("Rule too long")
+    return ast.parse(expr, mode="eval").body
+
+
 def expression(expr, frame, levels, aliases=None, variables=None, stack=()):
     """Interpret only named series, constants, comparisons and arithmetic."""
     env = {}
@@ -145,10 +153,6 @@ def expression(expr, frame, levels, aliases=None, variables=None, stack=()):
     for k,v in (aliases or {}).items():
         if k not in env:
             env[k] = env[v]
-    expr = re.sub(r"(?<![<>=!])=(?!=)", "==", expr.lower())
-    if len(expr)>1024:
-        raise ValueError("Rule too long")
-
     def visit(node):
         if isinstance(node, ast.Name):
             if variables and node.id in variables:
@@ -185,15 +189,15 @@ def expression(expr, frame, levels, aliases=None, variables=None, stack=()):
                 return getattr(np,node.func.id)(args[0]).item()
             if len(args)==2:
                 a,b = args
-                if node.func.id=="lag" and isinstance(a,pd.Series) and isinstance(b,(int,float)) and float(b).is_integer() and 0<b<=100000:
+                if node.func.id=="lag" and isinstance(a,(pd.Series,pd.DataFrame)) and isinstance(b,(int,float)) and float(b).is_integer() and 0<b<=100000:
                     return a.shift(int(b))
                 if node.func.id in ("crossup","crossdown"):
                     diff = a-b if node.func.id=="crossup" else b-a
-                    if isinstance(diff,pd.Series):
+                    if isinstance(diff,(pd.Series,pd.DataFrame)):
                         return (diff>0) & (diff.shift()<=0)
         raise ValueError("Use comparisons, arithmetic, and/or, lag, crossup or crossdown")
 
-    return visit(ast.parse(expr, mode="eval").body)
+    return visit(_parse(expr))
 
 
 def vector(values):
@@ -242,6 +246,8 @@ class Variables(dict):
 
 def condition(expr, frame, levels, aliases=None, variables=None):
     result = expression(expr,frame,levels,aliases,variables)
+    if isinstance(frame,dict) and isinstance(result,pd.DataFrame) and result.to_numpy().dtype == bool:
+        return result
     if isinstance(result,np.ndarray) and len(result)==len(frame):
         result = pd.Series(result,index=frame)
     if not isinstance(result,pd.Series) or result.dtype != bool:
@@ -254,5 +260,25 @@ def signals(rules, frame, levels, aliases, variables=None):
     for side in ("buy","sell"):
         if not rules.get(side):
             raise ValueError(f"Add a {side} rule")
-        result[side] = pd.concat([condition(e,frame,levels,aliases,variables) for e in rules[side]],axis=1).any(axis=1)
-    return pd.DataFrame(result)
+        items = (condition(e,frame,levels,aliases,variables) for e in rules[side])
+        result[side] = next(items)
+        for item in items:
+            result[side] = result[side] | item
+    return result if isinstance(frame,dict) else pd.DataFrame(result)
+
+
+def batchable(studies, rules, variables):
+    """Only independent series calculations can share a two-dimensional price matrix."""
+    supported = {"sma","ema","rsi","dema","tema","momentum","rv","priorhigh","zscore"}
+    if any(s.slug not in supported for s in studies):
+        return False
+    expressions = [e for side in rules.values() for e in side]
+    expressions.extend(v for v in variables.values() if isinstance(v,Formula))
+    for expr in expressions:
+        for node in ast.walk(_parse(expr)):
+            if isinstance(node,ast.List) or (isinstance(node,ast.Call) and
+                    getattr(node.func,"id",None) in ("vec","vector")):
+                return False
+            if isinstance(node,ast.Name) and isinstance(variables.get(node.id),np.ndarray):
+                return False
+    return True

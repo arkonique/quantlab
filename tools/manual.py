@@ -42,7 +42,7 @@ def start(title,section):
     pdf.setStrokeColor(HexColor("#CCDCDF"))
     pdf.line(44,674,568,674)
     pdf.line(44,49,568,49)
-    line(44,765,"TERMINAL   +   PYTHON     /     1.1",9,"Helvetica-Bold",gray)
+    line(44,765,"TERMINAL   +   PYTHON     /     1.2",9,"Helvetica-Bold",gray)
     line(545,765,f"{page:02}",10,"Helvetica-Bold",teal)
     y = 142
 
@@ -115,7 +115,8 @@ chart
 watch 30""")
 para("The linked browser chart checks a small local revision file. Each successful refresh updates the existing chart. Ctrl+C ends polling. Saved chart files are snapshots. Use ascii or unicode for a terminal chart. Watch consumes requests under your subscription.")
 para("Check the last timestamp and source with req. A provider may return delayed or partial bars. Timestamps with time zones convert to UTC. Set periods for your trading calendar before annualizing. Price adjustments, history, volume and date boundaries vary by provider.")
-heading("Your files")
+heading("Engine and files")
+para("Check paths or quantlab1.engine(). Native builds accelerate standard EMA, Wilder RSI and compatible permutation tests. Set QUANTLAB1_ENGINE=python to force the portable backend.")
 para("Use paths to locate reports and custom_indicators. State lives under LocalAppData on Windows, Application Support on macOS or XDG data on Linux. Set QUANTLAB1_HOME for a separate classroom profile. Keep secrets out of history and scripts.")
 start("Find market depth","Market data")
 heading("Start without an account")

@@ -1,4 +1,5 @@
 from ..base import Indicator, IndicatorType
+from .._engine import moving
 import pandas as pd
 
 
@@ -66,6 +67,12 @@ class RSI(Indicator):
         n = self.window
         mp = self.min_periods if self.min_periods is not None else n
         s = df[self.column].astype(float)
+
+        if mp == n:
+            result = moving(s,n,rsi=True)
+            if result is not None:
+                result.name = f"RSI({n})"
+                return result
 
         # Price changes
         delta = s.diff()

@@ -1,4 +1,4 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth
 import pandas as pd
 
 
@@ -52,30 +52,9 @@ class DMA(Indicator):
     def required_columns(self):
         return [self.column]
 
-    # --- base MA helpers ---
-    def _sma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        return s.rolling(window=n, min_periods=mp or n).mean()
-
-    def _ema(self, s: pd.Series, n: int, mp: int | None, adjust: bool) -> pd.Series:
-        return s.ewm(span=n, adjust=adjust, min_periods=mp or n).mean()
-
-    def _rma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        # Wilder's smoothing
-        return s.ewm(alpha=1 / n, adjust=False, min_periods=mp or n).mean()
-
     def compute(self, df: pd.DataFrame) -> pd.Series:
-        n = self.window
-        mp = self.min_periods if self.min_periods is not None else n
         s = df[self.column].astype(float)
-
-        if self.method == "sma":
-            ma = self._sma(s, n, mp)
-        elif self.method == "ema":
-            ma = self._ema(s, n, mp, self.adjust)
-        else:  # "rma"
-            ma = self._rma(s, n, mp)
-
-        # Displace the moving average
+        ma = smooth(s, self.window, self.method, self.adjust, self.min_periods or self.window)
         dma = ma.shift(self.displacement)
-        dma.name = f"DMA-{self.method.upper()}({n}, {self.displacement})"
+        dma.name = f"DMA-{self.method.upper()}({self.window}, {self.displacement})"
         return dma

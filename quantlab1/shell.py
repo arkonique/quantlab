@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from . import data
+from core.indicators._engine import engine
 from .commands import ALIASES, COMMANDS, reference
 from .depth import Book, profile, trades
 from .display import LiveChart, chart, fmt, terminal
@@ -202,6 +203,7 @@ class Shell:
             data.setup(lab.home)
         elif cmd=="paths":
             print(lab.home,lab.custom,lab.home/"reports",MANUAL,sep="\n")
+            print("Calculation engine",engine())
         elif cmd=="run":
             self.run(self.path(a[0]))
         elif cmd in ("demo","ticker","load","use","refresh"):

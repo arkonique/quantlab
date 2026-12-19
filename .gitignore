@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 *.egg-info/
 build/
+core/indicators/_bin/
 dist/
 .qa/
 .env

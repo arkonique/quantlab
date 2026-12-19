@@ -4,7 +4,7 @@ GROUPS = {
 ("help [TOPIC] | h | ?", "Show this reference, a command or an indicator signature."),
 ("manual", "Open the bundled PDF in your default viewer."),
 ("setup", "Set provider priority, IBKR socket, Databento limits and keyring credentials."),
-("paths", "Show state, custom scripts, reports and manual locations."),
+("paths", "Show calculation engine, state, custom scripts, reports and manual locations."),
 ("run FILE.ql1", "Run a file in this session. Paths inside it follow the script directory."),
 ("exit | quit | q", "Close the shell. Ctrl+C interrupts a running watch or command.")],
 "Variables": [

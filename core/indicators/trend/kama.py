@@ -1,6 +1,7 @@
 from ..base import Indicator, IndicatorType
 import pandas as pd
 import numpy as np
+from math import isnan
 
 
 class KAMA(Indicator):
@@ -68,41 +69,16 @@ class KAMA(Indicator):
         slow_sc = 2 / (self.slow_window + 1)
         sc = (er * (fast_sc - slow_sc) + slow_sc) ** 2
 
-        # Initialize KAMA with SMA of first n points (at index n-1)
-        kama = pd.Series(index=s.index, dtype="float64")
-        first_valid = sc.first_valid_index()
-
-        if first_valid is None:
-            # Not enough data to compute ER/SC anywhere
-            kama.name = f"KAMA({n},{self.fast_window},{self.slow_window})"
-            return kama
-
-        seed_idx = first_valid
-        # Seed using SMA of the initial n-window ending at seed_idx
-        seed_val = s.loc[:seed_idx].tail(n).mean()
-        kama.iloc[s.index.get_loc(seed_idx)] = seed_val
-
-        # Recursive calculation forward from seed
-        idx_pos = s.index.get_loc(seed_idx)
-        for i in range(idx_pos + 1, len(s)):
-            prev = kama.iat[i - 1]
-            if np.isnan(prev):
-                # In case of gaps, backfill previous with last valid
-                j = i - 1
-                while j >= 0 and np.isnan(kama.iat[j]):
-                    j -= 1
-                prev = kama.iat[j] if j >= 0 else s.iat[i]
-
-            sc_t = sc.iat[i]
-            price_t = s.iat[i]
-            if np.isnan(sc_t) or np.isnan(price_t):
-                kama.iat[i] = np.nan
-            else:
-                kama.iat[i] = prev + sc_t * (price_t - prev)
-
-        # Apply min_periods mask (emit values only after min_periods)
-        if self.min_periods is not None and self.min_periods > 0:
-            kama = kama.where(s.expanding().count() >= self.min_periods)
-
-        kama.name = f"KAMA({n},{self.fast_window},{self.slow_window})"
-        return kama
+        # Carry the last valid average across gaps without rescanning the gap.
+        values = np.full(len(s), np.nan)
+        first = sc.first_valid_index()
+        if first is not None:
+            i = s.index.get_loc(first)
+            prev = values[i] = float(s.iloc[i-n+1:i+1].mean())
+            for j, (price, rate) in enumerate(zip(s.to_numpy()[i+1:].tolist(), sc.to_numpy()[i+1:].tolist()), i+1):
+                if not (isnan(rate) or isnan(price)):
+                    prev += rate * (price - prev)
+                    values[j] = prev
+            if self.min_periods > 0:
+                values[s.notna().to_numpy().cumsum() < self.min_periods] = np.nan
+        return pd.Series(values, index=s.index, name=f"KAMA({n},{self.fast_window},{self.slow_window})")

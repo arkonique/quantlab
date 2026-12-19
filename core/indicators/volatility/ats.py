@@ -1,4 +1,4 @@
-from ..base import Indicator, IndicatorType
+from ..base import Indicator, IndicatorType, smooth, true_range
 import pandas as pd
 import numpy as np
 
@@ -63,86 +63,37 @@ class ATS(Indicator):
             need.append(self.source)
         return need
 
-    # --- helpers ---
-    def _rma(self, s: pd.Series, n: int, mp: int | None) -> pd.Series:
-        """Wilder's smoothing for ATR."""
-        return s.ewm(alpha=1 / n, adjust=False, min_periods=mp or n).mean()
-
-    def _atr(self, h: pd.Series, l: pd.Series, c: pd.Series, n: int) -> pd.Series:
-        prev_c = c.shift(1)
-        tr = pd.concat([
-            (h - l),
-            (h - prev_c).abs(),
-            (l - prev_c).abs()
-        ], axis=1).max(axis=1)
-        return self._rma(tr, n, n)
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         h = df[self.high_col].astype(float)
         l = df[self.low_col].astype(float)
         c = df[self.close_col].astype(float)
         src = df[self.source].astype(float)
 
-        atr = self._atr(h, l, c, self.atr_window)
+        atr = smooth(true_range(h,l,c), self.atr_window, "rma")
 
-        base_long = src - self.mult * atr
-        base_short = src + self.mult * atr
-
-        n = len(df)
-        long_ts = np.full(n, np.nan, dtype=float)
-        short_ts = np.full(n, np.nan, dtype=float)
-        active = np.full(n, np.nan, dtype=float)
-
-        # Seed at first ATR value
-        first_valid = atr.first_valid_index()
-        if first_valid is None:
-            return pd.DataFrame({"long": long_ts, "short": short_ts, "active": active}, index=df.index)
-
-        i0 = df.index.get_loc(first_valid)
-        long_ts[i0] = base_long.iat[i0]
-        short_ts[i0] = base_short.iat[i0]
-        # pick regime based on where price sits
-        active[i0] = long_ts[i0] if c.iat[i0] >= short_ts[i0] else short_ts[i0]
-
-        for i in range(i0 + 1, n):
-            # Trail the long stop upwards only
-            if c.iat[i] > long_ts[i - 1]:
-                long_ts[i] = max(base_long.iat[i], long_ts[i - 1])
-            else:
-                long_ts[i] = base_long.iat[i]
-
-            # Trail the short stop downwards only
-            if c.iat[i] < short_ts[i - 1]:
-                short_ts[i] = min(base_short.iat[i], short_ts[i - 1])
-            else:
-                short_ts[i] = base_short.iat[i]
-
-            # Determine active stop (regime)
-            prev_active = active[i - 1]
-            # Switch to long regime if price clears the short stop
-            if c.iat[i] >= short_ts[i - 1]:
-                active[i] = long_ts[i]
-            # Switch to short regime if price falls through the long stop
-            elif c.iat[i] <= long_ts[i - 1]:
-                active[i] = short_ts[i]
-            else:
-                # maintain regime: follow whichever side was active previously
-                if np.isfinite(prev_active):
-                    # decide which side we were on
-                    was_long = abs(prev_active - long_ts[i - 1]) < abs(prev_active - short_ts[i - 1])
-                    active[i] = long_ts[i] if was_long else short_ts[i]
+        base_long = (src - self.mult * atr).to_numpy()
+        base_short = (src + self.mult * atr).to_numpy()
+        price = c.to_numpy()
+        long_ts, short_ts, active = np.full((3,len(df)), np.nan)
+        first = atr.first_valid_index()
+        if first is not None:
+            start = df.index.get_loc(first)
+            long_ts[start], short_ts[start] = base_long[start], base_short[start]
+            active[start] = long_ts[start] if price[start] >= short_ts[start] else short_ts[start]
+            for i in range(start+1, len(df)):
+                p, low, high = price[i], long_ts[i-1], short_ts[i-1]
+                long_ts[i] = max(base_long[i], low) if p > low else base_long[i]
+                short_ts[i] = min(base_short[i], high) if p < high else base_short[i]
+                if p >= high:
+                    is_long = True
+                elif p <= low:
+                    is_long = False
+                elif np.isfinite(active[i-1]):
+                    is_long = abs(active[i-1]-low) < abs(active[i-1]-high)
                 else:
-                    # fallback if unknown: choose the closer stop
-                    active[i] = long_ts[i] if (c.iat[i] - long_ts[i]) < (short_ts[i] - c.iat[i]) else short_ts[i]
-
-        out = pd.DataFrame(
-            {"long": long_ts, "short": short_ts, "active": active},
-            index=df.index,
-        )
-
-        # Apply min_periods mask
+                    is_long = p-long_ts[i] < short_ts[i]-p
+                active[i] = long_ts[i] if is_long else short_ts[i]
+        out = pd.DataFrame({"long":long_ts,"short":short_ts,"active":active}, index=df.index)
         if self.min_periods and self.min_periods > 0:
-            valid = c.expanding().count() >= self.min_periods
-            out = out.where(valid, np.nan)
-
+            out = out.where(c.notna().cumsum() >= self.min_periods)
         return out
