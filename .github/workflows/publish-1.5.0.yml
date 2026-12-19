@@ -1,0 +1,72 @@
+name: Publish QuantLab 1.5.0
+on:
+  push:
+    branches: ['release/v1.5.0']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'arkonique/quantlab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-assets
+          run-id: 50474478346
+          github-token: ${{ github.token }}
+      - name: Verify the exact tested release
+        run: |
+          cd release-assets
+          echo "63f9951aaeeca624adf893b6908aeaf92c36f1fad4b730b6f03e5c38f3b0a467  SHA256SUMS.txt" | sha256sum -c -
+          cmp QuantLab1-Manual.pdf ../quantlab1/QuantLab1-Manual.pdf
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish verified assets against the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum release-assets/*
+          gh release create v1.5.0 --repo arkonique/quantlab \
+            --target 373569d6ef5180746c9adc25c538c5118f287306 \
+            --title 'QuantLab 1.5.0' --notes-file release-assets/NOTES.md \
+            release-assets/QuantLab1-1.5.0-setup.zip \
+            release-assets/quantlab1-1.5.0-py3-none-any.whl \
+            release-assets/QuantLab1-Manual.pdf release-assets/SHA256SUMS.txt
+
+  live-update:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-fixture
+          path: fixture
+          run-id: 50474478346
+          github-token: ${{ github.token }}
+      - name: Upgrade an isolated copy from the public GitHub release
+        run: |
+          python -m venv trial
+          trial/bin/python -m pip install -q fixture/*.whl
+          trial/bin/python -I -c 'import quantlab1; assert quantlab1.__version__=="0.0.0"'
+          for n in 1 2 3 4; do
+            if trial/bin/quantlab update && trial/bin/python -I -c 'import quantlab1; assert quantlab1.__version__=="1.5.0"'; then
+              break
+            fi
+            sleep 12
+          done
+          trial/bin/python -I -c 'import quantlab1; assert quantlab1.__version__=="1.5.0" and quantlab1.engine()=="native"'
+          trial/bin/quantlab -b -c 'up' | grep -F 'QuantLab 1.5.0 is up to date.'
+          trial/bin/quantlab -b -c 'h update; m; a ema20; p1'
+          trial/bin/python -m pip check
