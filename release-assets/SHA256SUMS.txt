@@ -1,0 +1,3 @@
+7cdb6d795d7dada25de86ee849c9265940fc41a20d8916592ddcc6c3bab9abf9  quantlab1-1.0.1-py3-none-any.whl
+b4e0913610d60e200cf687d493906c1c7938fc91ad8f860e255a507c9c7df275  QuantLab1-1.0.1-installer.zip
+b54bdd6d0c8ac450ea0a51bc9275206fd69e6c23e875d0bf7afee23a04789d29  QuantLab1-Manual.pdf

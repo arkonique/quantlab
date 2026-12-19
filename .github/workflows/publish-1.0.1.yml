@@ -1,0 +1,30 @@
+name: Publish QuantLab 1.0.1
+on:
+  push:
+    branches: ['release/v1.0.1']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'arkonique/quantlab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check archived deliverables
+        run: |
+          cp quantlab1/QuantLab1-Manual.pdf release-assets/
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish verified assets against the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.1 --repo arkonique/quantlab \
+            --target 2960d6e1f5ae465d7478d3f2b5df331cf76ed866 \
+            --title 'QuantLab 1.0.1' --notes-file release-assets/NOTES.md \
+            release-assets/QuantLab1-1.0.1-installer.zip \
+            release-assets/quantlab1-1.0.1-py3-none-any.whl \
+            release-assets/QuantLab1-Manual.pdf release-assets/SHA256SUMS.txt
