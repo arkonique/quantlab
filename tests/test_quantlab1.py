@@ -330,7 +330,11 @@ class Methods(unittest.TestCase):
         tape = trades(ROOT/"examples/tape.csv")
         self.assertEqual(tape.delta.sum(),80)
         self.assertEqual(profile(demo(),8,tape).sum(),180)
-        self.assertEqual(profile(demo()).sum(),demo().volume.sum())
+        # Fractional bar overlaps accumulate a few rounding errors across bins.
+        bars = demo()
+        for bins in (1, 3, 24, 100, 500):
+            with self.subTest(bins=bins):
+                self.assertAlmostEqual(profile(bars, bins).sum(), bars.volume.sum(), delta=1e-7)
 
 
 if __name__=="__main__":
