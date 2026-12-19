@@ -268,11 +268,11 @@ class Session(unittest.TestCase):
         save(self.home/"provider.json",dict(provider="twelve"))
         with patch("quantlab1.data.secret",return_value="dummy"),patch("quantlab1.data.get_json") as get:
             get.return_value = {"values":demo(5).rename_axis("datetime").reset_index().to_dict("records")}
-            self.assertEqual(len(fetch(self.home,"LAB","5m")[0]),5)
+            self.assertEqual(len(fetch(self.home,"LAB","5m",count=5)[0]),5)
             self.assertEqual(get.call_args.args[1]["interval"],"5min")
             save(self.home/"provider.json",dict(provider="alpaca",feed="iex"))
             get.return_value = {"bars":{"LAB":[dict(t="2024-01-0"+str(i),o=5,h=6,l=4,c=5,v=4) for i in (2,1)]}}
-            self.assertEqual(len(fetch(self.home,"LAB")[0]),2)
+            self.assertEqual(len(fetch(self.home,"LAB",count=2)[0]),2)
             self.assertEqual(get.call_args.args[1]["timeframe"],"1Day")
             get.return_value = {"quotes":{"LAB":dict(bp=9,ap=10,bs=6,**{"as":4},t="now")}}
             self.assertEqual(quote(self.home,"LAB")["spread"],1)

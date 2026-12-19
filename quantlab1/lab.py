@@ -10,6 +10,7 @@ import pandas as pd
 
 from . import data
 from .depth import profile
+from .routing import resolve, sources
 from .research import Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
 from .studies import Study, TEMPLATE, RESERVED, Variables, signals
 
@@ -24,6 +25,9 @@ class Market:
     bins: int = 0
     tape: object = None
     book: object = None
+    live_levels: int = 0
+    live_provider: str | None = None
+    live_tape: bool = False
 
     def calculate(self, bars):
         d = bars
@@ -90,7 +94,28 @@ class Lab:
         m.update(raw)
         m.source,m.reload = source,reload
         self.markets[symbol] = m
-        return self.use(symbol)
+        self.symbol = symbol
+        if m.live_levels:
+            m.book = None
+        if m.live_tape:
+            m.tape = None
+        failures = []
+        try:
+            if m.live_levels:
+                try:
+                    m.book,_ = resolve(self.home,"book",symbol,levels=m.live_levels,only=m.live_provider)
+                except ValueError as exc:
+                    failures.append(str(exc))
+            if m.live_tape:
+                try:
+                    m.tape,_ = resolve(self.home,"tape",symbol)
+                except ValueError as exc:
+                    failures.append(str(exc))
+        finally:
+            self.changed()
+        if failures:
+            raise ValueError("Bars refreshed. "+" ".join(failures))
+        return self.frame
 
     def file(self, symbol, path):
         p = Path(path).expanduser().resolve()
@@ -143,6 +168,8 @@ class Lab:
             m.bins = 0
         elif name=="book":
             m.book = None
+            m.live_levels = 0
+            m.live_provider = None
         else:
             if name.isdigit() and 1<=int(name)<=len(m.studies):
                 name = list(m.studies)[int(name)-1]
@@ -169,8 +196,28 @@ class Lab:
         self.changed()
         return vp
 
-    def quote(self):
-        return data.quote(self.home,self.symbol)
+    def sources(self):
+        return sources(self.home)
+
+    def quote(self,at=None):
+        return data.quote(self.home,self.symbol,at=at)
+
+    def book(self,levels=5,*,at=None,only=None):
+        m = self.market
+        result,_ = resolve(self.home,"book",self.symbol,levels=levels,at=at,only=only)
+        m.book = result
+        m.live_levels = levels if at is None else 0
+        m.live_provider = only
+        self.changed()
+        return result
+
+    def tape(self,*,at=None):
+        m = self.market
+        result,_ = resolve(self.home,"tape",self.symbol,at=at)
+        m.tape = result
+        m.live_tape = at is None
+        self.changed()
+        return result
 
     def export_data(self, path):
         path = Path(path).expanduser().resolve()

@@ -20,7 +20,11 @@ def profile(bars, bins=24, tape=None):
 
 
 def trades(path):
-    df = pd.read_csv(path).rename(columns={"size":"size_shares"})
+    return classified_trades(pd.read_csv(path))
+
+
+def classified_trades(frame):
+    df = frame.rename(columns={"size":"size_shares"}).copy()
     df.side = df.side.str.lower()
     values = df[["price","size_shares"]].astype(float)
     if (df.empty or not df.side.isin(["buy","sell"]).all() or
@@ -33,6 +37,8 @@ def trades(path):
 
 class Book:
     def __init__(self, data):
+        self.source = "snapshot"
+        self.time = None
         self.sides = {}
         for side in ("bid","ask"):
             d = data.loc[data.side.str.lower()==side,["price","size"]].astype(float)
@@ -48,8 +54,16 @@ class Book:
         if not re.fullmatch("[A-Z0-9]+-[A-Z0-9]+",product):
             raise ValueError("Use a product such as BTC-USD")
         raw = get_json(f"https://api.exchange.coinbase.com/products/{product}/book", {"level":2})
-        return cls(pd.DataFrame([(s,p,q) for s in ("bid","ask") for p,q,*_ in raw[s+"s"]],
+        book = cls(pd.DataFrame([(s,p,q) for s in ("bid","ask") for p,q,*_ in raw[s+"s"]],
                                 columns=["side","price","size"]))
+
+        book.source = "coinbase"
+        book.time = raw.get("time") or str(pd.Timestamp.now(tz="UTC"))
+        return book
+
+    def quote(self):
+        return dict(bid=self.bid,ask=self.ask,bid_size=self.sides["bid"].iloc[0],
+                    ask_size=self.sides["ask"].iloc[0],time=str(self.time))
 
     def summary(self, levels=5):
         if levels<1:

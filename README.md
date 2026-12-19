@@ -8,7 +8,7 @@ Extract the installer ZIP. From the extracted directory, run `.\install.cmd` in 
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.0.1-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.1.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
 
 ## Run a lesson
 
@@ -57,18 +57,42 @@ In the SDK, call `lab.block_bootstrap(block=5, paths=1000, steps=252, seed=42)` 
 
 ## Market data
 
-Run `setup` to change providers. Credentials are entered privately using the setup menu. Environment variables take precedence over the OS keyring. Configuration JSON stores provider and feed choices. Use `req` to inspect the active source.
+**No account required.** Press Enter on a fresh installation or select `1` for Yahoo with automatic public Coinbase support. Select `4` to keep network data requests off. The installer adds the IBKR and Databento SDKs only when selected. You can add them later with `setup`. For an independent Python environment use `python -m pip install ".[ibkr,databento]"` from source, or specify just the extra you need.
+
+Run `setup` to change providers. Enter one or several numbers in priority order, for example `5,6,1` for IBKR, Databento, then Yahoo. QuantLab also searches configured IBKR connections, available API keys and compatible public sources. Run `sources` to inspect the order and capabilities. Each request takes the first valid matching result. For short counts or ladders it tries for the requested size, keeping the longest single response. No cross-provider merging. Explicit dates use the first usable response within the interval. Provider coverage, price adjustment and delays can change on fallback.
+
+ Credentials are entered privately using the setup menu. Environment variables take precedence over the OS keyring. Configuration JSON stores provider and feed choices. Use `req` to inspect the active source.
 
 | Provider | Access | Available inputs |
 |---|---|---|
-| [Yahoo via yfinance](https://ranaroussi.github.io/yfinance/reference/api/yfinance.Ticker.html) | No key | Adjusted price bars and volume |
+| [Yahoo via yfinance](https://ranaroussi.github.io/yfinance/reference/api/yfinance.Ticker.html) | No key | Adjusted price bars, volume and reported bid/ask when available (may be delayed) |
 | [Twelve Data](https://twelvedata.com/account/api-keys) | TWELVE_DATA_API_KEY | Time series, up to 5,000 bars per request |
 | [Alpaca](https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data) | APCA_API_KEY_ID and APCA_API_SECRET_KEY | US stock bars and top quotes, iex or sip by entitlement |
+| [Interactive Brokers](https://www.interactivebrokers.com/docs/market-data/requirements) | Local TWS or IB Gateway with socket API enabled, read-only | SMART US and .TO stocks, bars, quotes, up to five live depth levels with permissions |
+| [Databento](https://databento.com/portal/keys) | DATABENTO_API_KEY | XNAS.ITCH 1m, 1h and 1d history, quotes, up to ten levels and trade tape. Live depth, quotes and trades require a subscription |
+| [Coinbase Exchange](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-book) | No key | Public crypto bars, quotes, book and trades, e.g. BTC-USD |
 | Offline | No network | demo, load, book FILE and tape FILE |
 
 Use `tAAPL:5m:250`, `chart`, then `watch 30` to redraw every 30 seconds. Ctrl+C stops polling. A successful refresh updates indicators and the browser through a local revision file. Keep that file alongside the live page. Use `chart FILE.html` to save an independent snapshot. No streaming connection or exchange latency guarantee is implied. Timestamps with a zone convert to UTC. Prices, available history, corporate action adjustments, intervals and delays depend on your provider and plan. Inspect the latest bar and set `periods` for the correct annualization.
 
-For full depth use `book FILE` with side,price,size columns or select a matching crypto ticker such as BTC-USD and request `book coinbase BTC-USD` from [Coinbase Exchange](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-book). These are snapshots. Reissue the book command to update depth. Stock depth requires an imported book. Use `quote` for Alpaca top-of-book. Trade tape needs price,size,side with buy or sell aggressors. Profiles without trade tape allocate each bar's volume to its typical price bin. Volume delta requires classified trades. The two CSV examples are synthetic.
+### Quotes, depth and trades
+
+```text
+tBTC-USD
+quote
+book 5
+tape
+add profile
+sweep buy 0.01
+```
+
+For stocks, try `tAAPL` then `quote` or `book`. A quote is only the bid and ask. Without stock depth permissions, use `book FILE.csv` with side,price,size or run `quantlab examples/liquidity.ql1` for synthetic data. Use `tape FILE.csv` with price,size,side and buy or sell aggressors. Profiles without trades allocate each bar's volume to its typical price. A loaded tape replaces that estimate with its own sample. Use `tape clear` to detach it.
+
+IBKR uses localhost only. Sign in to TWS or Gateway yourself and enable the socket API and Read-Only API. Match the port (TWS paper 7497 or live 7496, Gateway paper 4002 or live 4001) and choose an unused positive client ID. The adapter requests data only. Check exchange permissions for your session. Paper trading remains local.
+
+Databento historical downloads require an estimated cost at or below the per-request USD limit, initially $0. A positive limit can incur repeated charges on fallback or refresh, including credit usage. It is not a cumulative spending limit. Live access is opt-in. Try `book at 2025-01-06T15:00:00Z 10`, `quote at 2025-01-06T15:00:00Z` or `tape at 2025-01-06T15:00:00Z`. The lookup uses the first book or quote event, or up to 1,000 trades, in the following minute. Timestamps without a zone use UTC. These are Nasdaq venue snapshots.
+
+`r` and `watch` renew active live depth and trade snapshots. Files and dated snapshots stay pinned. Use `book auto` to resume live depth. Python equivalents include `lab.sources()`, `lab.quote()`, `lab.book(5)`, `lab.tape(at="2025-01-06T15:00:00Z")` and `lab.refresh()`.
 
 ## Local files and indicators
 

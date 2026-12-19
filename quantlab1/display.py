@@ -51,9 +51,9 @@ def chart(lab):
         panels.append(panel("Volume by price | "+("tape" if m.tape is not None else "bar estimate"),vp,"profile"))
     if m.book:
         for side,book in m.book.sides.items():
-            panels.append(panel(side.title()+" depth | nearest 20",book.head(20),"profile"))
+            panels.append(panel(side.title()+" depth | "+m.book.source+" "+str(m.book.time or "")[:19],book.head(20),"profile"))
     if m.tape is not None:
-        panels.append(panel("Cumulative signed volume",m.tape.delta.cumsum()))
+        panels.append(panel("Signed volume | "+m.tape.attrs.get("source","file"),m.tape.delta.cumsum()))
     return Report(lab.symbol,metrics,panels,note=f"{m.source} | {d.index[0]} to {d.index[-1]}" + (" | "+", ".join(m.levels) if m.levels else ""))
 
 

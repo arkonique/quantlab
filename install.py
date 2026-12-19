@@ -54,6 +54,7 @@ def main():
     py = scripts/("python.exe" if os.name=="nt" else "python")
     print("Installing QuantLab 1 in",root,flush=True)
     venv.create(env,with_pip=True)
+    (env/".quantlab1-managed").touch()
     wheels = sorted(HERE.glob("quantlab1-*.whl"))
     src = HERE if (HERE/"pyproject.toml").exists() else wheels[-1]
     subprocess.run([str(py),"-m","pip","install","--upgrade",str(src)],cwd=root,check=True)

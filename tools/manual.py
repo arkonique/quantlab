@@ -42,7 +42,7 @@ def start(title,section):
     pdf.setStrokeColor(HexColor("#CCDCDF"))
     pdf.line(44,674,568,674)
     pdf.line(44,49,568,49)
-    line(44,765,"TERMINAL   +   PYTHON     /     1.0",9,"Helvetica-Bold",gray)
+    line(44,765,"TERMINAL   +   PYTHON     /     1.1",9,"Helvetica-Bold",gray)
     line(545,765,f"{page:02}",10,"Helvetica-Bold",teal)
     y = 142
 
@@ -117,6 +117,25 @@ para("The linked browser chart checks a small local revision file. Each successf
 para("Check the last timestamp and source with req. A provider may return delayed or partial bars. Timestamps with time zones convert to UTC. Set periods for your trading calendar before annualizing. Price adjustments, history, volume and date boundaries vary by provider.")
 heading("Your files")
 para("Use paths to locate reports and custom_indicators. State lives under LocalAppData on Windows, Application Support on macOS or XDG data on Linux. Set QUANTLAB1_HOME for a separate classroom profile. Keep secrets out of history and scripts.")
+start("Find market depth","Market data")
+heading("Start without an account")
+para("Press Enter on a fresh installation for Yahoo and public Coinbase data. Choose 4 for offline use. Without stock depth permissions, use quote for the reported bid and ask, book FILE.csv for your own depth, or run examples/liquidity.ql1 for a synthetic example.")
+code("""sources
+tBTC-USD
+book 5
+tape
+add profile""")
+heading("Choose the search order")
+para("Enter 5,6,1 in setup to try IBKR, Databento and Yahoo in order. The installer adds only selected optional SDKs. Other saved credentials and public feeds are fallbacks. The first usable source wins. Short counts or shallow depth trigger a search for a longer sample. Each result comes from one feed.")
+para("Use r or watch to renew live snapshots. Files and historical depth stay pinned until replaced. Use book auto to switch back. The tape replaces bars as the sample for the volume profile. Use tape clear to detach it.")
+heading("IBKR stock data")
+para("Sign in to TWS or Gateway, enable socket access and Read-Only API, then match your port and choose an unused positive client ID. TWS defaults to 7497 for paper and 7496 for live. Gateway uses 4002 and 4001. Stock depth requires the relevant permissions. Paper orders stay in QuantLab.")
+link("Check IBKR market data requirements","https://www.interactivebrokers.com/docs/market-data/requirements")
+heading("Databento Nasdaq history and live access")
+para("Use DATABENTO_API_KEY. Nasdaq history includes 1m, 1h and 1d bars. Setup starts with a $0 estimated limit per historical request. A higher limit can incur costs on every refresh and fallback. Enable live access only with a subscription. Historical lookups use the first quote or depth event, or up to 1,000 trades, in the next minute.")
+link("Get a Databento key","https://databento.com/portal/keys")
+code("""tAAPL
+book at 2025-01-06T15:00:00Z 10""")
 for title,rows in groups.items():
     start(title,"Command reference")
     for syntax,description in rows:

@@ -3,7 +3,7 @@ GROUPS = {
 "Getting around": [
 ("help [TOPIC] | h | ?", "Show this reference, a command or an indicator signature."),
 ("manual", "Open the bundled PDF in your default viewer."),
-("setup", "Choose a provider, subscription feed and optional system keyring credentials."),
+("setup", "Set provider priority, IBKR socket, Databento limits and keyring credentials."),
 ("paths", "Show state, custom scripts, reports and manual locations."),
 ("run FILE.ql1", "Run a file in this session. Paths inside it follow the script directory."),
 ("exit | quit | q", "Close the shell. Ctrl+C interrupts a running watch or command.")],
@@ -19,8 +19,9 @@ GROUPS = {
 ("demo [BARS] [SEED]", "Generate deterministic synthetic OHLCV. Defaults to 320 bars and seed 42."),
 ("use SYMBOL | u", "Switch to a loaded series without a data request."),
 ("list | ls", "List loaded symbols, sources and sample lengths."),
-("refresh | r", "Repeat the active file or provider request and recalculate studies."),
+("refresh | r", "Reload bars, studies and active live depth or trades. File and historical depth stay pinned."),
 ("watch [SECONDS] [RULE] [QTY]", "Poll every 30 seconds by default. Optional paper step per new bar. Ctrl+C stops."),
+("sources", "Show search order, data types and settings. For IBKR then Databento enter 5,6 in setup."),
 ("request | req", "Show provider, feed, source and last bar without credentials."),
 ("periods N", "Set bars per year for stats, risk, Monte Carlo and backtest. Default 252.")],
 "Studies and levels": [
@@ -38,11 +39,16 @@ GROUPS = {
 ("print [N] | p", "Last N rows with indicator columns. Default 5. Shortcut p5.")],
 "Liquidity and execution": [
 ("add profile [BINS] | profile | add vp", "Volume by price with POC. Default 24 bins. Uses trade tape if loaded."),
+("tape [at TIMESTAMP]", "Get recent classified trades or up to a minute of Nasdaq history. Use UTC ISO dates."),
 ("tape FILE | tape clear", "Load aggressor trades (price,size,side). Show signed volume delta or detach tape."),
+("book [auto] [N] | add book", "Find live depth for this ticker. Use auto to replace a file or historical snapshot."),
+("book at TIMESTAMP [N]", "First Nasdaq MBP-10 event within one minute. Example book at 2025-01-06T15:00:00Z."),
 ("book FILE [N] | add book FILE", "Load bid/ask depth CSV. Show top N per side and imbalance. Default 5."),
 ("book coinbase PRODUCT [N]", "Fetch a public crypto Level 2 snapshot for the matching symbol, e.g. BTC-USD."),
-("quote", "Alpaca latest bid/ask and displayed sizes for the active stock."),
+("quote [at TIMESTAMP]", "Get bid and ask from a compatible provider or a historical Nasdaq top quote."),
 ("sweep buy|sell QTY", "Walk the loaded snapshot. Show VWAP, levels, impact and unfilled size."),
+],
+"Costs and risk": [
 ("costs [FEE SLIP SPREAD [COMMISSION]]", "Flat fee per order, slippage bps per side, full spread bps, commission bps per side."),
 ("risk CASH BUDGET ENTRY STOP TARGET", "Long sizing, cash limit, reward/risk and round-trip expenses. Budget is in currency."),
 ("risk vol DOLLAR_SD ANNUAL_VOL", "Position value for a dollar volatility target. Use decimal volatility."),

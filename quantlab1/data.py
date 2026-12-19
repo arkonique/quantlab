@@ -1,6 +1,8 @@
 """Local state and read-only market data adapters."""
 import getpass
+import importlib.util
 import json
+import subprocess
 import os
 from pathlib import Path
 import re
@@ -19,7 +21,12 @@ PROVIDERS = {
     "alpaca": ("Alpaca | US bars and top quote",
                "https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data",
                ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")),
-    "offline": ("Offline | demo and files", "", ()),
+    "offline": ("Offline | demo and files only", "", ()),
+    "ibkr": ("IBKR | stock bars, quotes and live Level 2 via local TWS or Gateway",
+             "https://www.interactivebrokers.com/docs/market-data/requirements", ()),
+    "databento": ("Databento | Nasdaq history, trades and subscribed live depth",
+                  "https://databento.com/portal/keys", ("DATABENTO_API_KEY",)),
+    "coinbase": ("Coinbase Exchange | public crypto bars, quotes, book and trades", "", ()),
 }
 OHLC = ["open", "high", "low", "close"]
 
@@ -65,26 +72,77 @@ def secret(folder, key):
     return value
 
 
+def install_feeds(order):
+    extras = {"ibkr":("ib_async","ib_async>=3.1,<4"),
+              "databento":("databento","databento>=0.80,<1")}
+    for name in order:
+        if name not in extras:
+            continue
+        module,spec = extras[name]
+        if importlib.util.find_spec(module) is not None:
+            continue
+        if (Path(sys.prefix)/".quantlab1-managed").is_file():
+            print("Installing optional market data SDK:",name,flush=True)
+            if subprocess.call([sys.executable,"-I","-m","pip","install",spec])==0:
+                importlib.invalidate_caches()
+                continue
+        print(f'{name} unavailable. To enable it run "{sys.executable}" -m pip install "{spec}".')
+        print("Other sources remain available.")
+
+
 def setup(folder):
     current = config(folder)
     print("\n  QuantLab 1   /   Market data\n")
     for i, (name, (title, link, keys)) in enumerate(PROVIDERS.items(), 1):
         print(f"  {i}  {title}")
         if link:
-            print(f"     Get keys at {link}")
-    choice = input(f"\nProvider [{current['provider']}] > ").strip().lower()
-    if choice in ("1", "2", "3", "4"):
-        choice = list(PROVIDERS)[int(choice)-1]
-    choice = choice or current["provider"]
-    if choice not in PROVIDERS:
-        raise ValueError("Choose a provider from the menu")
-    cfg = {"provider": choice}
-    if choice == "alpaca":
-        feed = input("US feed (iex or sip per subscription) [iex] > ").strip() or "iex"
-        if feed not in ("sip", "iex"):
+            print("     Setup:",link)
+    print("\nNo account? Choose 1 for Yahoo and public Coinbase data, or 4 for offline use.")
+    print("In the installer environment, selecting 5 or 6 also installs its optional SDK.")
+    previous = current.get("order",[current["provider"]])
+    print("\nEnter numbers or names in priority order, e.g. 5,6,1. Offline disables network access.")
+    print("Other available credentials and compatible public feeds are automatic fallbacks.")
+    raw = input("Providers ["+", ".join(previous)+"] > ").strip().lower()
+    if not raw:
+        order = previous
+    else:
+        labels = {str(i):name for i,name in enumerate(PROVIDERS,1)}
+        order = list(dict.fromkeys(labels.get(v,v) for v in re.split(r"[,\s]+",raw) if v))
+    if not order or any(n not in PROVIDERS for n in order) or ("offline" in order and len(order)>1):
+        raise ValueError("Choose listed providers or offline by itself")
+    cfg = {"provider":order[0]}
+    if len(order)>1:
+        cfg["order"] = order
+    if "alpaca" in order:
+        default = current.get("feed","iex")
+        feed = input(f"Alpaca US feed (iex or sip per subscription) [{default}] > ").strip() or default
+        if feed not in ("sip","iex"):
             raise ValueError("Expected iex or sip")
         cfg["feed"] = feed
-    keys = PROVIDERS[choice][2]
+    elif "feed" in current:
+        cfg["feed"] = current["feed"]
+    if "ibkr" in order:
+        print("Enable socket clients and Read-Only API in TWS or Gateway. QuantLab uses localhost.")
+        print("Default ports: TWS paper 7497, live 7496. Gateway paper 4002, live 4001.")
+        port = current.get("ibkr_port",7497)
+        client = current.get("ibkr_client",71)
+        port = int(input(f"IBKR API port [{port}] > ").strip() or port)
+        client = int(input(f"Unique positive client ID [{client}] > ").strip() or client)
+        if not 1<=port<=65535 or not 1<=client<2**31:
+            raise ValueError("Invalid IBKR port or client ID")
+        cfg.update(ibkr_port=port,ibkr_client=client)
+    elif "ibkr_port" in current:
+        cfg.update(ibkr_port=current["ibkr_port"],ibkr_client=current.get("ibkr_client",71))
+    if "databento" in order:
+        print("Historical requests use XNAS.ITCH. Each download is estimated first.")
+        print("Positive limits allow repeated charges, including fallbacks and watch. Credits may be used.")
+        cap = float(input("Maximum estimated USD per historical request [0 = free only] > ").strip() or 0)
+        if not np.isfinite(cap) or cap<0:
+            raise ValueError("Enter a nonnegative USD limit")
+        live = input("Use an existing Nasdaq TotalView live subscription? [y/N] > ").lower().strip()
+        cfg.update(db_limit=cap,db_live=live in ("y","yes"))
+    # A new preference list never implicitly renews permission for metered requests.
+    keys = [k for name in order for k in PROVIDERS[name][2]]
     pending = {}
     for key in keys:
         print(f"Use the system keyring, or leave blank to use {key} / an existing key.")
@@ -102,8 +160,9 @@ def setup(folder):
                 keyring.set_password("QuantLab1:" + str(folder), key, value)
         except Exception:
             raise ValueError("Keyring unavailable. Set environment variables and leave prompts blank.") from None
+    install_feeds(order)
     save(folder / "provider.json", cfg)
-    print("Selected", choice, cfg.get("feed",""), "|", folder)
+    print("Selected", " > ".join(order), "|", folder)
 
 
 def normalize(frame):
@@ -160,18 +219,25 @@ def alpaca(folder, endpoint, **params):
     return get_json("https://data.alpaca.markets/v2/stocks/" + endpoint, params, headers)
 
 
-def quote(folder, symbol):
-    cfg = config(folder)
-    if cfg["provider"] != "alpaca":
-        raise ValueError("Top quotes require Alpaca. Use book FILE for recorded depth.")
-    q = alpaca(folder, "quotes/latest", symbols=symbol, feed=cfg["feed"])["quotes"][symbol]
+def alpaca_quote(folder,symbol,cfg):
+    feed = cfg.get("feed","iex")
+    q = alpaca(folder, "quotes/latest", symbols=symbol, feed=feed)["quotes"][symbol]
     return dict(time=q["t"], bid=q["bp"], ask=q["ap"], bid_size=q["bs"],
-                ask_size=q["as"], spread=q["ap"]-q["bp"], feed=cfg["feed"])
+                ask_size=q["as"], feed=feed)
+
+
+def quote(folder,symbol,at=None):
+    from .routing import resolve
+    result, source = resolve(folder,"quote",symbol,at=at)
+    return dict(result,source=source)
 
 
 def fetch(folder, symbol, interval="1d", count=250, start=None, end=None):
-    cfg = config(folder)
-    provider = cfg["provider"]
+    from .routing import resolve
+    return resolve(folder,"bars",symbol,interval=interval,count=count,start=start,end=end)
+
+
+def standard_bars(folder,cfg,provider,symbol,interval,count,start,end):
     unit = re.fullmatch(r"(\d+)(min|m|h|day|d|wk|week|mo|month)", interval.lower())
     if not unit or not 1 <= count <= 10000:
         raise ValueError("Expected interval such as 5m, 1h, 1d and 1..10000 bars")
@@ -194,7 +260,7 @@ def fetch(folder, symbol, interval="1d", count=250, start=None, end=None):
         d = pd.DataFrame(result["values"])
     elif provider == "alpaca":
         size = n + dict(m="Min",h="Hour",d="Day",wk="Week",mo="Month")[u]
-        params = dict(symbols=symbol, timeframe=size, sort="desc", feed=cfg["feed"],
+        params = dict(symbols=symbol, timeframe=size, sort="desc", feed=cfg.get("feed","iex"),
                       limit=count, adjustment="all", start=start or "2016-01-01")
         if end:
             params["end"] = end
@@ -204,4 +270,4 @@ def fetch(folder, symbol, interval="1d", count=250, start=None, end=None):
         raise ValueError("Offline provider selected. Use demo, load or setup.")
     if d.empty:
         raise ValueError("No bars returned. Check symbol, interval and provider access.")
-    return normalize(d).tail(count), provider + (" "+cfg["feed"] if "feed" in cfg else "")
+    return d

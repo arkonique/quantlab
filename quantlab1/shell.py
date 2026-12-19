@@ -18,6 +18,7 @@ from .commands import ALIASES, COMMANDS, reference
 from .depth import Book, profile, trades
 from .display import LiveChart, chart, fmt, terminal
 from .lab import Lab
+from .routing import CAPABILITIES
 from .research import Costs, monte_carlo, sizing
 from .studies import ALIASES as STUDY_NAMES, catalog
 
@@ -216,8 +217,21 @@ class Shell:
                 lab.refresh()
             print(lab.symbol,lab.market.source,len(lab.frame),"bars |",lab.frame.index[-1],
                   "| close",fmt(lab.frame.close.iloc[-1]))
-        elif cmd=="request":
-            print(pairs(data.config(lab.home)))
+        elif cmd in ("sources","request"):
+            order = lab.sources()
+            print("Search order"," > ".join(order) or "offline")
+            cfg = data.config(lab.home)
+            for name in order:
+                info = ""
+                if name=="ibkr":
+                    info = f"localhost port {cfg.get('ibkr_port',7497)}"
+                elif name=="databento":
+                    info = f"XNAS.ITCH | live {cfg.get('db_live',False)} | USD {cfg.get('db_limit',0):g} per history request"
+                elif name=="coinbase":
+                    info = "crypto"
+                elif name=="alpaca":
+                    info = cfg.get("feed","iex")
+                print(f"  {name:<12} {', '.join(CAPABILITIES[name]):<26} {info}")
             if lab.symbol:
                 print(lab.symbol,lab.market.source,lab.frame.index[-1])
         elif cmd=="list":
@@ -348,31 +362,52 @@ class Shell:
             print("Tape" if m.tape is not None else "Bar estimate","| POC bin",fmt(vp.idxmax()))
             print(vp.to_string())
         elif cmd=="book":
-            if a and a[0]=="coinbase":
-                if a[1].upper()!=lab.symbol:
+            n = positive(a[-1]) if a and a[-1].isdigit() else 5
+            args = a[:-1] if a and a[-1].isdigit() else a
+            if args and args[0].lower()=="coinbase":
+                if len(args)!=2 or args[1].upper()!=lab.symbol:
                     raise ValueError("Product must match active ticker")
-                book = Book.coinbase(lab.symbol)
-            elif a:
-                book = Book(pd.read_csv(self.path(a[0])))
-            else:
+                book = lab.book(n,only="coinbase")
+            elif args and args[0].lower()=="at":
+                if len(args)!=2:
+                    raise ValueError("Use book at 2025-01-06T15:00:00Z [N]")
+                book = lab.book(n,at=args[1])
+            elif args and args[0].lower()!="auto":
+                path = self.path(args[0])
+                book = Book(pd.read_csv(path))
+                book.source = path.name+" (file)"
+                m.book,m.live_levels,m.live_provider = book,0,None
+                lab.changed()
+            elif not args and m.book is not None and not m.live_levels:
                 book = m.book
-            if not book:
-                raise ValueError("Load a depth snapshot first")
-            n = positive(a[-1]) if len(a)>1 and a[-1].isdigit() else 5
-            print(pairs(book.summary(n)))
+            else:
+                book = lab.book(n)
+            print(book.source,book.time or "", "|",pairs(book.summary(n)))
             for k,v in book.sides.items():
                 print(k,v.head(n).to_string())
-            m.book = book
+            return
         elif cmd=="tape":
-            m.tape = None if a[0]=="clear" else trades(self.path(a[0]))
+            if not a or a==["auto"]:
+                lab.tape()
+            elif a[0]=="at":
+                lab.tape(at=a[1])
+            else:
+                m.tape = None if a[0]=="clear" else trades(self.path(a[0]))
+                m.live_tape = False
+                if m.tape is not None:
+                    m.tape.attrs["source"] = self.path(a[0]).name
+                lab.changed()
             if m.tape is not None:
-                print("Volume delta",fmt(m.tape.delta.sum()))
+                print(m.tape.attrs["source"],"| trades",len(m.tape),"| volume delta",fmt(m.tape.delta.sum()))
+            return
         elif cmd=="quote":
-            print(pairs(data.quote(lab.home,lab.symbol)))
+            if a and (len(a)!=2 or a[0]!="at"):
+                raise ValueError("Use quote or quote at TIMESTAMP")
+            print(pairs(lab.quote(at=a[1] if a else None)))
         else:
             if not m.book:
-                raise ValueError("Load book FILE first")
-            print(pairs(m.book.sweep(a[0],float(a[1]))))
+                lab.book()
+            print(m.book.source,m.book.time or "",pairs(m.book.sweep(a[0],float(a[1]))))
             return
         lab.changed()
 
