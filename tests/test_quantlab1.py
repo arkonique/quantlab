@@ -96,10 +96,14 @@ class Session(unittest.TestCase):
                 s = Study(self.lab.custom,name)
                 if name in Indicator.available():
                     self.assertEqual(Indicator._registry[name].meta()["slug"],name)
-                values = s.apply(self.lab.frame)
+                bars = self.lab.frame
+                if name=="orb":
+                    # A three-bar opening range cannot complete on once-daily data.
+                    bars = bars.set_axis(pd.date_range("2024-01-01", periods=len(bars), freq="15min"))
+                values = s.apply(bars)
                 self.assertFalse(values.dropna(how="all").empty)
-                for i in (81,180):
-                    pd.testing.assert_frame_equal(values.iloc[:i],s.apply(self.lab.frame.iloc[:i]))
+                for i in (81,180,290):
+                    pd.testing.assert_frame_equal(values.iloc[:i],s.apply(bars.iloc[:i]))
 
     def test_legacy_and_levels(self):
         out = self.run_line("i ema:5; add ema20; i bol:20,mult=2.5; add sl 100; add support 99 floor; show")

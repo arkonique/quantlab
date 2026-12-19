@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from quantlab1 import Costs, Lab, demo, permutation, replay
-from quantlab1.studies import Indicator
+from quantlab1.studies import BATCH_STUDIES, Indicator, Study
 
 
 class Parity(unittest.TestCase):
@@ -22,6 +22,32 @@ class Parity(unittest.TestCase):
             lab.add(name)
         lab.strategy("trend", ["ema5 > ema20 and rsi14 < threshold", "crossup(c,ema20)"],
                      "ema5 < ema20 or c < stoploss")
+
+    def test_batched_studies_match_separate_histories(self):
+        bars = self.lab.market.raw
+        paths = [bars, bars.iloc[::-1].set_axis(bars.index)]
+        fields = {k: pd.concat([p[k] for p in paths], axis=1, ignore_index=True) for k in bars}
+        for name in sorted(BATCH_STUDIES):
+            with self.subTest(name=name):
+                study = Study(None, name)
+                expected = np.column_stack([study.apply(p).iloc[:,0] for p in paths])
+                np.testing.assert_array_equal(study.compute(fields).to_numpy(), expected)
+
+    def test_rolling_gaps_and_cutoff_ties(self):
+        bars = self.lab.market.raw.copy()
+        bars.iloc[30:45] = bars.iloc[29].to_numpy()
+        bars.iloc[70,3] = np.nan
+        prices = bars.close.rolling(9)
+        returns = bars.close.pct_change(fill_method=None).rolling(9)
+        expected = {
+            "es": -returns.apply(lambda x: x[x <= np.quantile(x, .25)].mean(), raw=True),
+            "mad": prices.apply(lambda x: np.median(abs(x-np.median(x))), raw=True),
+            "maxdd": prices.apply(lambda x: (x/np.maximum.accumulate(x)-1).min(), raw=True),
+        }
+        for name, values in expected.items():
+            options = {"confidence":.75} if name=="es" else {}
+            actual = Indicator.create(name, window=9, **options).compute(bars)
+            np.testing.assert_array_equal(actual.to_numpy(), values.to_numpy())
 
     def test_permutation_matches_individual_reports(self):
         lab = self.lab

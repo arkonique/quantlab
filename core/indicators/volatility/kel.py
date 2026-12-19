@@ -1,25 +1,14 @@
-from ..base import Indicator, IndicatorType, smooth, true_range, bands
+from .._study import ATROverlay
+from ..base import IndicatorType, smooth, bands
 import pandas as pd
 
 
-class KEL(Indicator):
-    """
-    Keltner Channels (KEL)
-
-    Classic form:
-        mid   = EMA(column, window)          # optionally SMA or raw close
-        TR_t  = max(high-low, |high-prev_close|, |low-prev_close|)
-        ATR_t = Wilder RMA(TR, atr_window)
-        upper = mid + mult * ATR_t
-        lower = mid - mult * ATR_t
-
-    Defaults: window=20, atr_window=14, mult=2.0, method='ema'
-    """
-    category = "volatility"
+class KEL(ATROverlay):
+    """Keltner channels centered on an EMA, SMA or the raw close.
+    Each band is mult times the Wilder ATR from the center."""
     slug = "kel"
     name = "Keltner Channels"
     indicator_type = IndicatorType.BANDS
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -51,16 +40,12 @@ class KEL(Indicator):
         default_mp = max(self.window if self.method in {"sma", "ema"} else 1, self.atr_window)
         self.min_periods = default_mp if min_periods is None else int(min_periods)
 
-    def required_columns(self):
-        cols = [self.high_col, self.low_col, self.close_col]
-        if self.method in {"sma", "ema"} and self.column not in cols:
-            cols.append(self.column)
-        return cols
+    @property
+    def source(self):
+        return self.close_col if self.method == "close" else self.column
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        h, l, c = (df[col].astype(float) for col in (self.high_col,self.low_col,self.close_col))
-        atr = smooth(true_range(h,l,c), self.atr_window, "rma")
-        price = c if self.method == "close" else df[self.column].astype(float)
+        c, price, atr = self.inputs(df)
         mid = smooth(price, self.window, self.method, self.adjust)
         out = bands(mid, self.mult*atr)
         return out.where(c.notna().cumsum() >= self.min_periods) if self.min_periods > 0 else out

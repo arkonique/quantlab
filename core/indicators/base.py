@@ -5,6 +5,7 @@ from typing import Any, Dict, Iterable
 from enum import Enum
 import inspect, re
 import pandas as pd
+import numpy as np
 
 class IndicatorType(str, Enum):
     LINE    = "line"      # continuous line (SMA, EMA, RSI, ...)
@@ -96,7 +97,8 @@ def smooth(s, window, method, adjust=False, min_periods=None):
 
 def true_range(high, low, close):
     prev = close.shift()
-    return pd.concat([high-low, (high-prev).abs(), (low-prev).abs()], axis=1).max(axis=1)
+    # fmax ignores a missing previous close on the first bar of each path.
+    return np.fmax(high-low, np.fmax((high-prev).abs(), (low-prev).abs()))
 
 
 def bands(mid, width):

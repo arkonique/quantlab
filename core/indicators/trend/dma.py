@@ -1,34 +1,14 @@
-from ..base import Indicator, IndicatorType, smooth
+from .._study import PriceTrend
+from ..base import smooth
 import pandas as pd
 
 
-class DMA(Indicator):
-    """
-    Displaced Moving Average (DMA).
-
-    Computes a moving average (SMA/EMA/RMA) and shifts it by `displacement` bars.
-
-    Parameters:
-        window (int): Lookback for the base moving average.
-        column (str): Price column to use (e.g., 'close').
-        method (str): 'sma' | 'ema' | 'rma'  (default: 'sma').
-        displacement (int): Bars to shift the MA.
-            - Positive -> moves the curve forward in time (future bars) which
-              introduces lookahead if used for trading rules.
-            - Negative -> moves the curve backward (earlier bars).
-        adjust (bool): Passed to EMA only (pandas ewm adjust parameter).
-        min_periods (int | None): Minimum observations to produce a value.
-                                  Defaults to `window` for SMA/RMA consistency.
-
-    Notes:
-        - Uses pandas rolling/ewm. RMA uses Wilder's smoothing (alpha=1/window).
-        - Name: DMA-{METHOD}(window, displacement)
-    """
-    category = "trend"
+class DMA(PriceTrend):
+    """Shift an SMA, EMA or Wilder average by displacement bars.
+    A positive shift delays the result. Negative shifts look ahead
+    and are rejected in the shell. Only EMA uses adjust."""
     slug = "dma"
     name = "Displaced Moving Average"
-    indicator_type = IndicatorType.LINE
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -39,8 +19,7 @@ class DMA(Indicator):
         adjust: bool = False,
         min_periods: int | None = None,
     ):
-        self.window = int(window)
-        self.column = column
+        super().__init__(window, column)
         self.method = str(method).lower()
         self.displacement = int(displacement)
         self.adjust = bool(adjust)
@@ -48,9 +27,6 @@ class DMA(Indicator):
 
         if self.method not in {"sma", "ema", "rma"}:
             raise ValueError("DMA: method must be one of {'sma','ema','rma'}.")
-
-    def required_columns(self):
-        return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
         s = df[self.column].astype(float)

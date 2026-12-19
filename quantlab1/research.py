@@ -6,6 +6,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from core.indicators import _engine
+
 
 @dataclass(frozen=True)
 class Costs:
@@ -71,6 +73,8 @@ class Report:
     panels: list
     table: pd.DataFrame = field(default_factory=pd.DataFrame)
     note: str = ""
+    side_profile: tuple | None = None
+    poc: float | None = None
 
     def export(self, path):
         from .display import export
@@ -181,20 +185,27 @@ def dimensions(paths, steps):
         raise ValueError("Use 2..100000 paths, 1..10000 steps, up to five million path steps")
 
 
-def summarize(title, growth, start, note):
-    if not math.isfinite(start) or start<=0:
-        raise ValueError("Start must be positive")
+def _paths(growth, start):
+    native = _engine.paths(growth, start)
+    if native is not None:
+        return native
     values = np.empty((len(growth),growth.shape[1]+1))
     values[:,0] = 1
     np.cumprod(growth,axis=1,out=values[:,1:])
     values *= start
     if not np.isfinite(values).all() or (values<=0).any():
         raise ValueError("Simulation overflow. Reduce inputs.")
-    lo,med,hi = np.percentile(values,[5,50,95],axis=0)
-    final = values[:,-1]
     peaks = np.maximum.accumulate(values,axis=1)
     np.divide(values,peaks,out=peaks)
-    worst = 100*(peaks.min(axis=1)-1)
+    return values, 100*(peaks.min(axis=1)-1)
+
+
+def summarize(title, growth, start, note):
+    if not math.isfinite(start) or start<=0:
+        raise ValueError("Start must be positive")
+    values, worst = _paths(growth, start)
+    lo,med,hi = np.percentile(values,[5,50,95],axis=0)
+    final = values[:,-1]
     metrics = {"Paths":len(final),"Steps":growth.shape[1],"Start":start,
                "Mean final":final.mean(),"Median final":med[-1],"P05 final":lo[-1],
                "P95 final":hi[-1],"Loss frequency %":100*np.mean(final<start),
@@ -260,7 +271,10 @@ def _shuffles(bars, rng, runs, batch, include_original=False):
     relative = prices[1:,:4] / prices[:-1,3,None]
     for offset in range(0,runs,batch):
         size = min(batch, runs-offset)
-        order = np.stack([rng.permutation(len(relative)) for _ in range(size)])
+        if size == 1:
+            order = rng.permutation(len(relative))[None,:]
+        else:
+            order = rng.permuted(np.broadcast_to(np.arange(len(relative)), (size,len(relative))), axis=1)
         first = int(include_original and offset == 0)
         paths = np.empty((5,size+first,len(prices))).transpose(1,2,0)
         if first:
@@ -291,11 +305,12 @@ def permutation(bars, score, runs=200, seed=42, *, _batch_score=None):
     if not 2<=runs<=10000:
         raise ValueError("Use 2..10000 shuffles")
     rng = np.random.default_rng(seed)
+    batch = max(1, min(512, 100000//len(bars)))
     if _batch_score is None:
         observed = score(bars)
-        scores = np.array([score(shuffled(bars,rng)) for _ in range(runs)])
+        blocks = _shuffles(bars,rng,runs,batch)
+        scores = np.array([score(_frame(path,bars)) for block in blocks for path in block])
     else:
-        batch = max(1, min(512, 100000//len(bars)))
         blocks = _shuffles(bars,rng,runs,batch,include_original=True)
         values = np.concatenate([_batch_score(block) for block in blocks])
         observed, scores = values[0], values[1:]

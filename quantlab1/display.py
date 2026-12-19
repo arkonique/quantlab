@@ -44,17 +44,38 @@ def chart(lab):
     price = d[cols].copy()
     for key,v in m.levels.items():
         price[key] = v
-    panels = [panel("Price",price,"candle"),panel("Volume",d[["volume"]],"bar"),*extra]
+    side = poc = None
+    notes = [m.source, f"{d.index[0]} to {d.index[-1]}", *m.levels]
+    # A refresh may move the market outside a pinned range or detach a tape.
+    # Never leave a stale line on screen or prevent the rest of the chart updating.
     if m.bins:
-        vp = m.volume_profile()
-        metrics["POC bin"] = vp.idxmax()
-        panels.append(panel("Volume by price | "+("tape" if m.tape is not None else "bar estimate"),vp,"profile"))
+        try:
+            vp = m.volume_profile()
+            side = m.placement, vp
+            info = vp.attrs
+            notes.append(f"{info['source']} ({info['observations']} observations)")
+            if "poc" in info:
+                metrics["Profile POC"] = info["poc"]
+        except ValueError as exc:
+            notes.append(f"Profile unavailable: {exc}")
+    if m.poc_options is not None:
+        try:
+            if side and m.poc_options == dict(bins=m.bins, **m.profile_options):
+                poc = metrics.pop("Profile POC")
+            else:
+                dist = m.distribution(**m.poc_options)
+                poc = dist.attrs["poc"]
+                notes.append("POC | "+dist.attrs["source"])
+            metrics["POC"] = poc
+        except ValueError as exc:
+            notes.append(f"POC unavailable: {exc}")
+    panels = [panel("Price",price,"candle"),panel("Volume",d[["volume"]],"bar"),*extra]
     if m.book:
-        for side,book in m.book.sides.items():
-            panels.append(panel(side.title()+" depth | "+m.book.source+" "+str(m.book.time or "")[:19],book.head(20),"profile"))
+        for direction,book in m.book.sides.items():
+            panels.append(panel(direction.title()+" depth | "+m.book.source+" "+str(m.book.time or "")[:19],book.head(20),"profile"))
     if m.tape is not None:
         panels.append(panel("Signed volume | "+m.tape.attrs.get("source","file"),m.tape.delta.cumsum()))
-    return Report(lab.symbol,metrics,panels,note=f"{m.source} | {d.index[0]} to {d.index[-1]}" + (" | "+", ".join(m.levels) if m.levels else ""))
+    return Report(lab.symbol,metrics,panels,note=" | ".join(notes),side_profile=side,poc=poc)
 
 
 def prepared(frame,kind):
@@ -101,6 +122,24 @@ def interactive(report,path,live=False):
                           font=dict(color=INK,family="Arial"),legend=dict(orientation="h",y=1.01,yanchor="bottom"))
         fig.update_xaxes(rangeslider_visible=False,gridcolor=GRID)
         fig.update_yaxes(gridcolor=GRID,zerolinecolor=MUTED)
+        if main and report.poc is not None:
+            fig.add_hline(y=report.poc, row=1, col=1, line_color=PALETTE[1],
+                          line_dash="dash", annotation_text="POC "+fmt(report.poc))
+        if main and report.side_profile:
+            placement, vp = report.side_profile
+            left = placement=="vl"
+            # Give volume an independent horizontal scale on the candle price axis.
+            fig.update_xaxes(domain=[.21,1] if left else [0,.79])
+            axis = str(len(group)+1)
+            fig.update_layout(**{"xaxis"+axis:dict(domain=[0,.19] if left else [.81,1],
+                anchor="y", visible=False, fixedrange=True,
+                range=[0,vp.max()*1.03][::(-1 if left else 1)])})
+            colors = [PALETTE[1] if p==vp.attrs.get("poc") else PALETTE[2] for p in vp.index]
+            width = (vp.attrs["high"]-vp.attrs["low"])/len(vp)
+            fig.add_trace(go.Bar(x=vp.values,y=vp.index,orientation="h",xaxis="x"+axis,yaxis="y",
+                marker_color=colors, width=.92*width or max(abs(vp.index[0])*1e-4,1e-8),
+                name=vp.attrs["source"],hovertemplate="Price %{y}<br>"+vp.name+" %{x}<extra></extra>"))
+            fig.update_layout(hovermode="closest")
         widget = pio.to_html(fig,full_html=False,include_plotlyjs=False,config={"displaylogo":False,"responsive":True})
         blocks.append(f'<article class="{"wide" if main or len(groups)==1 else ""}"><h2>{escape(group[0][0])}</h2>{widget}</article>')
     cards = "".join(f"<div><small>{escape(k)}</small><b>{escape(fmt(v))}</b></div>" for k,v in report.metrics.items())
@@ -200,9 +239,22 @@ def static(report,path):
         bars = kind in ("bar","profile","hist")
         if bars:
             lo,hi = min(lo,0),max(hi,0)
+        side = report.side_profile if kind=="candle" else None
+        poc = report.poc if kind=="candle" else None
+        if side:
+            placement, vp = side
+            lo,hi = min(lo,vp.attrs["low"]),max(hi,vp.attrs["high"])
+        if poc is not None:
+            lo,hi = min(lo,poc),max(hi,poc)
         if hi==lo:
             hi += 1
         left,right,bottom,top = x+110,x+w-28,y+h-48,y+83
+        axis = left
+        if side:
+            if placement=="vl":
+                left += 268
+            else:
+                right -= 268
         def Y(v):
             return bottom-(v-lo)/(hi-lo)*(bottom-top)
         step = (right-left)/len(df)
@@ -210,7 +262,7 @@ def static(report,path):
             return left+(i+.5)*step
         for v in np.linspace(lo,hi,5):
             draw.line((left,Y(v),right,Y(v)),GRID,2)
-            label(left-10,Y(v),f"{v:.4g}",small,MUTED,"rm")
+            label(axis-10,Y(v),f"{v:.4g}",small,MUTED,"rm")
         for i in np.unique(np.linspace(0,len(df)-1,5,dtype=int)):
             v = df.index[i]
             label(X(i),bottom+15,v.strftime("%Y-%m-%d") if isinstance(v,pd.Timestamp) else fmt(v),small,MUTED,"mt")
@@ -220,6 +272,19 @@ def static(report,path):
                 draw.line((X(i),Y(hi_),X(i),Y(lo_)),color,1)
                 draw.line((X(i),Y(o),X(i),Y(c)),color,max(1,int(step*.72)))
             df = df.iloc[:,4:]
+        if side:
+            origin = left-12 if placement=="vl" else right+12
+            length = (-246 if placement=="vl" else 246)/vp.max()
+            thickness = max(1,int(.92*(bottom-top)*(vp.attrs["high"]-vp.attrs["low"])/(hi-lo)/len(vp)))
+            for p,size in vp.items():
+                if size>0:
+                    shade = PALETTE[1] if p==vp.attrs.get("poc") else PALETTE[2]
+                    draw.line((origin,Y(p),origin+length*size,Y(p)),shade,thickness)
+            label(origin+length*vp.max()/2,bottom+15,vp.name.title()+" by price",small,MUTED,"mt")
+        if poc is not None:
+            for start in range(left,right,16):
+                draw.line((start,Y(poc),start+9,Y(poc)),PALETTE[1],3)
+            label((left+right)/2,Y(poc)-3,"POC "+fmt(poc),small,PALETTE[1],"mb")
         cursor = x+24
         for j,(name,s) in enumerate(df.items()):
             color = PALETTE[(j+int(kind=="candle"))%len(PALETTE)]
@@ -256,34 +321,59 @@ def export(report,path):
     return path
 
 
-def terminal(report,ascii_only=False):
+def terminal(report,ascii_only=False,*,color=False):
+    from .console import style
     chars = " .:-=+*#%@" if ascii_only else "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
     width = max(12,min(100,shutil.get_terminal_size().columns-28))
-    lines = [report.title, report.note]
+    lines = [style(report.title,"title",color), style(report.note,"quiet",color)]
     for title,frame,kind in report.panels:
         df = prepared(frame,kind)
-        lines.append("  "+title)
+        lines.append("  "+style(title,"label",color))
         if kind=="candle":
-            view = df.iloc[-width:,:4]
-            low,high = view.low.min(),view.high.max()
+            side = report.side_profile
+            space = min(15,width//3) if side else 0
+            view = df.iloc[-(width-space):,:4]
+            candles = view.to_numpy()
+            low,high = float(np.nanmin(candles[:,2])),float(np.nanmax(candles[:,1]))
+            if report.poc is not None:
+                low,high = min(low,report.poc),max(high,report.poc)
+            if side:
+                placement, vp = side
+                low,high = min(low,vp.attrs["low"]),max(high,vp.attrs["high"])
             grid = [[" "]*len(view) for _ in range(11)]
             def row(v):
                 return round(10*(high-v)/(high-low or 1))
-            for x,(o,h,l,c) in enumerate(view.values):
+            for x,(o,h,l,c) in enumerate(candles.tolist()):
                 for y in range(row(h),row(l)+1):
                     grid[y][x] = "|" if ascii_only else "\u2502"
                 for y in range(row(max(o,c)),row(min(o,c))+1):
                     grid[y][x] = ("+" if c>=o else "-") if ascii_only else ("\u2588" if c>=o else "\u2591")
+            if report.poc is not None:
+                at = row(report.poc)
+                grid[at] = ["." if s==" " else s for s in grid[at]]
+            if side:
+                amounts = np.zeros(11)
+                for p,v in vp.items():
+                    amounts[row(p)] += v
             for y,cells in enumerate(grid):
-                lines.append(f"{high-(high-low)*y/10:>12.5g} "+ "".join(cells))
+                row_text = "".join(cells)
+                if color:
+                    up,down = ("+","-") if ascii_only else ("\u2588","\u2591")
+                    row_text = row_text.replace(up,style(up,"good",True)).replace(down,style(down,"bad",True))
+                if side:
+                    bar = ("#" if ascii_only else "\u2588")*round((space-1)*amounts[y]/amounts.max())
+                    row_text = (bar.rjust(space-1)+" "+row_text if placement=="vl" else row_text+" "+bar)
+                if report.poc is not None and y==row(report.poc):
+                    row_text += " POC"
+                lines.append(f"{high-(high-low)*y/10:>12.5g} "+row_text)
             df = df.iloc[:,4:]
         for name,s in df.items():
-            if s.empty or s.dropna().empty:
-                continue
             v = s.to_numpy()
-            lo,hi = np.nanmin(v),np.nanmax(v)
+            if not len(v) or pd.isna(v).all():
+                continue
+            lo,hi = float(np.nanmin(v)),float(np.nanmax(v))
             values = v[np.linspace(0,len(v)-1,min(width,len(v)),dtype=int)]
-            spark = "".join(chars[round((x-lo)/(hi-lo or 1)*(len(chars)-1))] if np.isfinite(x) else " " for x in values)
-            lines.append(f"{name[:12]:>12} {spark} {fmt(v[-1])}")
+            spark = "".join(chars[round((x-lo)/(hi-lo or 1)*(len(chars)-1))] if math.isfinite(x) else " " for x in values.tolist())
+            lines.append(f"{name[:12]:>12} "+style(spark,"label",color)+" "+fmt(v[-1]))
     lines.append("  ".join(f"{k} {fmt(v)}" for k,v in report.metrics.items()))
     return "\n".join(lines)

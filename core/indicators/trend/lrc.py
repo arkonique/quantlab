@@ -1,27 +1,16 @@
-from ..base import Indicator, IndicatorType
+from .._study import PriceTrend
+from ..base import IndicatorType
 import pandas as pd
 import numpy as np
 
 
-class LRC(Indicator):
-    """
-    Linear Regression Channel (trendlines)
-
-    Computes a rolling least-squares regression over the last `window` bars:
-      - mid   : fitted value of the regression at the current bar
-      - upper : mid + mult * std(residuals over window)
-      - lower : mid - mult * std(residuals over window)
-
-    Notes:
-      - Uses classic OLS with x = 0..window-1 within each rolling window.
-      - Channels are parallel to the regression line; band width is residual std.
-      - ddof=0 by default (population std); set ddof=1 for sample std, TradingView-like.
-    """
-    category = "trend"
+class LRC(PriceTrend):
+    """Ordinary least squares over bar positions 0 through window - 1.
+    Bands extend mult residual standard deviations on either side of the
+    fitted endpoint. Use ddof=1 for the sample standard deviation."""
     slug = "lrc"
     name = "Linear Regression Channel"
     indicator_type = IndicatorType.BANDS
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -33,14 +22,10 @@ class LRC(Indicator):
     ):
         if window <= 1:
             raise ValueError("window must be >= 2")
-        self.window = int(window)
-        self.column = column
+        super().__init__(window, column)
         self.mult = float(mult)
         self.ddof = int(ddof)
         self.min_periods = window if min_periods is None else int(min_periods)
-
-    def required_columns(self):
-        return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         prices = df[self.column].to_numpy(dtype=float, na_value=np.nan)

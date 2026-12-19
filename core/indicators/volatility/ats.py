@@ -1,38 +1,14 @@
-from ..base import Indicator, IndicatorType, smooth, true_range
+from .._study import ATROverlay
 import pandas as pd
 import numpy as np
 
 
-class ATS(Indicator):
-    """
-    ATR Trailing Stops (ATS)
-
-    Idea:
-        Build trailing stop lines using ATR:
-          base_long  = src - mult * ATR
-          base_short = src + mult * ATR
-
-        Then "trail" them:
-          long[i]  = max(base_long[i],  long[i-1])  if close[i] >  long[i-1]  else base_long[i]
-          short[i] = min(base_short[i], short[i-1]) if close[i] < short[i-1] else base_short[i]
-
-        'active' is the stop currently in effect:
-          - if close >= short[i-1] -> use long[i]  (long regime)
-          - if close <= long[i-1]  -> use short[i] (short regime)
-          - else keep previous regime
-
-    Params:
-        atr_window (int): ATR lookback (default 14)
-        mult (float): ATR multiplier (default 3.0)
-        source (str): price column for offset ('close' by default)
-        high_col/low_col/close_col: OHLC column names
-        min_periods (int|None): bars required before emitting values (default = atr_window)
-    """
-    category = "volatility"
+class ATS(ATROverlay):
+    """Trail the source at a multiple of Wilder ATR. Long stops rise until
+    crossed, short stops fall until crossed. The active line switches when
+    the close reaches the opposite stop from the previous bar."""
     slug = "ats"
     name = "ATR Trailing Stops"
-    indicator_type = IndicatorType.LINE
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -57,22 +33,11 @@ class ATS(Indicator):
         self.close_col = close_col
         self.min_periods = atr_window if min_periods is None else int(min_periods)
 
-    def required_columns(self):
-        need = [self.high_col, self.low_col, self.close_col]
-        if self.source not in need:
-            need.append(self.source)
-        return need
-
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
-        h = df[self.high_col].astype(float)
-        l = df[self.low_col].astype(float)
-        c = df[self.close_col].astype(float)
-        src = df[self.source].astype(float)
-
-        atr = smooth(true_range(h,l,c), self.atr_window, "rma")
-
-        base_long = (src - self.mult * atr).to_numpy()
-        base_short = (src + self.mult * atr).to_numpy()
+        c, src, atr = self.inputs(df)
+        width = self.mult * atr
+        base_long = (src - width).to_numpy()
+        base_short = (src + width).to_numpy()
         price = c.to_numpy()
         long_ts, short_ts, active = np.full((3,len(df)), np.nan)
         first = atr.first_valid_index()

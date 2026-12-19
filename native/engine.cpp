@@ -51,6 +51,25 @@ API void ql_rsi(const double* x, double* y, int paths, int n, int window,
     }
 }
 
+// Compute one path at a time without allocating a matrix of running peaks.
+API int ql_paths(const double* growth, int paths, int steps, double start,
+                 double* values, double* worst) {
+    for (int j=0; j<paths; ++j) {
+        double product = 1, peak = start, lowest = 1;
+        *values++ = start;
+        for (int i=0; i<steps; ++i) {
+            product *= *growth++;
+            const double price = product * start;
+            if (!(price > 0) || !std::isfinite(price)) return 0;
+            *values++ = price;
+            peak = std::max(peak,price);
+            lowest = std::min(lowest,price/peak);
+        }
+        worst[j] = 100*(lowest-1);
+    }
+    return 1;
+}
+
 // Decisions are still computed by QuantLab's interpreter, including sell priority.
 API int ql_scores(const double* open, const double* close, const unsigned char* buy,
                 const unsigned char* sell, int paths, int n, double initial, double fee,

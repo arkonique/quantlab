@@ -10,13 +10,13 @@ Internet access is required. The scripts cover x86-64 and ARM64 on modern Window
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.2.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.3.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
 
 ## Calculation engine
 
 The release ZIP and SDK wheel include optional C++ libraries for x86-64 and ARM64 on Windows, macOS and Linux. No compiler is needed to use the release. Type `paths` in the shell or use `quantlab1.engine()` in Python to see the active backend.
 
-The native engine handles standard EMA and Wilder RSI on finite prices, and next-open trade simulation for compatible permutation batches. The shell and Python use the same strategy interpreter. Adjusted EMAs, custom RSI warmups, missing prices and unsupported operations retain their Python implementations. The McGinley Dynamic improvement works on either backend. A missing or incompatible library selects Python automatically. Set `QUANTLAB1_ENGINE=python` to force the portable backend.
+The native engine handles standard EMA and Wilder RSI on finite prices, next-open trade simulation for compatible permutation batches, and path values and drawdowns for Monte Carlo and bootstrap runs. The shell and Python use the same strategy interpreter. Adjusted EMAs, custom RSI warmups, missing prices and unsupported operations retain their Python implementations. The McGinley Dynamic improvement works on either backend. A missing or incompatible library selects Python automatically. Set `QUANTLAB1_ENGINE=python` to force the portable backend.
 
 For a source checkout, run `python native/build.py` before starting QuantLab or building the wheel to include a local accelerator. This requires a C++11 compiler (MSVC Build Tools on Windows, Apple Clang on macOS, or GCC/Clang on Linux). A source checkout without this step uses Python. Run `python -m unittest discover -s tests -q` to test and `python tools/benchmark_engine.py` for a local timing comparison.
 
@@ -29,6 +29,30 @@ ql1 --batch -c "demo; add ema20; chart demo.html"
 ```
 
 Paste a whole command block, including an indented strategy, and press Enter. Each line runs in sequence. The first error stops the block and gives its line number. Commands already run stay in effect.
+
+At the `quantlab>>` prompt, type `il` for the indicator table, `il trend` to filter by category or `h ema` to check parameters. Colors are automatic in compatible terminals. Set `NO_COLOR=1` to disable them. Redirected output stays plain.
+
+When a command fails, QuantLab points to the source line and column. For example, `a emma20` suggests `ema20`. QuantLab leaves the correction to you. A failed paste or script stops at the first error and keeps the preceding changes.
+
+Every shell command has a one- or two-letter shortcut. The [manual](quantlab1/QuantLab1-Manual.pdf) opens with the guide. Appendix A lists the indicators and Appendix B gives the syntax, shortcuts and meaning of each command. Use `h sl` to look up a shortcut or `h add stoploss` to look up the full command.
+
+```text
+m 320 42
+d fast = 5
+a ema $fast
+a ema20
+a rsi14
+sl 95
+s trend
+  b ema5 > ema20 and rsi14 < 70
+  x ema5 < ema20 or close < stoploss
+e
+co 1 2 4
+bt trend 10000
+rp trend.html
+```
+
+Here `b` and `x` mean `buy if` and `sell if`. For a simulated order, use `pb` or `px` followed by the quantity. The short forms work in scripts and multiline pastes.
 
 In the shell, `help` lists commands, `help risk` filters them and `manual` opens the [PDF reference](quantlab1/QuantLab1-Manual.pdf). Try the [offline strategy script](quantlab1/lesson.ql1) and [Python example](examples/sdk.py). A .ql1 file runs on startup and leaves the session interactive unless you supply --batch or use exit. Commands that take paths resolve them relative to the current script.
 
@@ -96,7 +120,7 @@ add profile
 sweep buy 0.01
 ```
 
-For stocks, try `tAAPL` then `quote` or `book`. A quote is only the bid and ask. Without stock depth permissions, use `book FILE.csv` with side,price,size or run `quantlab examples/liquidity.ql1` for synthetic data. Use `tape FILE.csv` with price,size,side and buy or sell aggressors. Profiles without trades allocate each bar's volume to its typical price. A loaded tape replaces that estimate with its own sample. Use `tape clear` to detach it.
+For stocks, try `tAAPL` then `quote` or `book`. A quote is only the bid and ask. Without stock depth permissions, use `book FILE.csv` with side,price,size or run `quantlab examples/liquidity.ql1` for synthetic data. Use `tape FILE.csv` with price,size,side and buy or sell aggressors. Profiles use the loaded tape or estimate volume from each bar's overlap with the price rows. A tape may cover only a small part of the chart. Use `tape clear` to detach it.
 
 IBKR uses localhost only. Sign in to TWS or Gateway yourself and enable the socket API and Read-Only API. Match the port (TWS paper 7497 or live 7496, Gateway paper 4002 or live 4001) and choose an unused positive client ID. The adapter requests data only. Check exchange permissions for your session. Paper trading remains local.
 
@@ -104,9 +128,33 @@ Databento historical downloads require an estimated cost at or below the per-req
 
 `r` and `watch` renew active live depth and trade snapshots. Files and dated snapshots stay pinned. Use `book auto` to resume live depth. Python equivalents include `lab.sources()`, `lab.quote()`, `lab.book(5)`, `lab.tape(at="2025-01-06T15:00:00Z")` and `lab.refresh()`.
 
+## Indicator directory
+
+Run `il groups` for categories, `il` for the full table, `il frog` for a name search and `h i fitp` for parameters. The 216 built-in studies use QuantLab, NumPy and pandas. View the same directory from Python with `quantlab1.catalog()`. Pass `lab.custom` to include scripts.
+
+```text
+demo 320 42
+a formation 63 skip=0
+a fitp 63 skip=0
+a profile 90 115 25 panel=vl
+a poc
+cu
+```
+
+`fitp` implements the [Frog in the Pan information discreteness measure](https://academicweb.nd.edu/~zda/Frog.pdf#page=7). Multiply the fraction of down bars minus the fraction of up bars by the sign of the cumulative return. A steady rise and a steady decline both score -1. Use `formation` for direction. Defaults approximate eleven months of daily returns, skipping the most recent month (231 returns plus 21 skipped bars, requiring 253 closes). For an offline strategy, run `quantlab examples/indicators.ql1`.
+
+### Volume by price and point of control
+
+- `vp 90 115 25 vr` draws 25 horizontal rows from 90 to 115 on the right. Use `panel=vl` on the left. A single number sets the row count. Named options include `low=`, `high=`, `bins=` and `window=` for the last N bars or trades.
+- `pc` copies the current profile settings. `pc 95 105 20` draws an independent line through the midpoint of the busiest row. Refresh recalculates each layer. The final POC is a chart annotation and stays out of historical rules. Remove layers separately with `rm profile` or `rm poc`.
+- `source=auto` uses a loaded tape, otherwise bars. Use `source=bars` or `source=tape` to pin the input. One print goes into one row. Bar estimates allocate volume uniformly over the high-low range. For resting orders, load a book and run `vp 24 source=book`. Resting size is separate from executed volume and cannot determine POC.
+- SDK equivalents are `lab.profile(25, low=90, high=115, panel="vl")` and `lab.poc()`. In Python, `lab.add("profile", 90, 115, 25, panel="vl")` and `lab.add("poc")` also work.
+
 ## Local files and indicators
 
 Run `paths`. By default the state directory is `%LOCALAPPDATA%\QuantLab1\state` on Windows, `~/Library/Application Support/QuantLab1/state` on macOS and `$XDG_DATA_HOME/quantlab1` or `~/.local/share/quantlab1` on Linux. Override it with QUANTLAB1_HOME or --home.
+
+Every custom study must define `compute(df, ...)`. Calculate it from the supplied time-indexed OHLCV frame inside that function. Columns are lowercase (`open`, `high`, `low`, `close`, `volume`) and earlier studies are also available. Return a numeric Series or DataFrame on the exact input index, leaving NaNs during warm-up.
 
 Copy custom_indicators/_example.py to medianline.py, save your function and type `add medianline 15`. Set PANEL = 1 for a separate plot. Edit a script and remove/re-add it to reload the definition. Scripts execute as trusted Python. Use only current and previous bars in indicators for historical testing. Rules use a limited expression grammar with no Python eval. Only run trusted .ql1 files, which can write reports and change your simulated account. Keep API keys out of shell history.
 

@@ -1,0 +1,216 @@
+abandoned A doji gaps clear of both adjacent ranges. The outer candles reverse direction.
+crows Three falling candles open within the preceding body and close near their lows.
+darkcloud A gap above the prior high closes in the lower half of the preceding rising body.
+doji The body occupies at most the specified fraction of the bar's range.
+dragonfly Both the open and close lie in the top tenth of the range.
+engulfing A larger body of the opposite color covers the previous body.
+gravestone Both the open and close lie in the bottom tenth of the range.
+hammer The lower wick is at least twice the body. The upper wick spans at most 10% of the range.
+hangingman A hammer follows three consecutive increases in the closing price.
+harami A smaller body of the opposite color lies strictly inside the previous body.
+haramicross A doji body lies strictly inside the previous body. The prior candle determines the sign.
+inside The high falls and the low rises relative to the preceding bar.
+invhammer The upper wick is at least twice the body. The lower wick spans at most 10% of the range.
+longdoji A doji has two wicks, each longer than 30% of the range.
+marubozu The body covers at least the specified fraction of the range. Its direction gives the sign.
+outside The high rises and the low falls relative to the preceding bar.
+piercing A gap below the prior low closes in the upper half of the preceding falling body.
+shootingstar An inverted hammer follows three consecutive increases in the closing price.
+soldiers Three rising candles open within the preceding body and close near their highs.
+spinning Each wick exceeds the body, which occupies more than a tenth of the range.
+star The middle body gaps away. The third close crosses the midpoint of the first body.
+threeinside A harami is followed by a close beyond the first candle's open.
+threeoutside An engulfing pattern is followed by a further close in the same direction.
+tweezer Opposite bodies have matching lows or highs within a fraction of the prior range.
+windowgap The entire range lies above or below the preceding range.
+dayflow Sum volume since the start of the day, signed by each candle's direction.
+daygap Percentage change from the previous day's last close to today's first open.
+daylevels First open and running high and low for the current date.
+daypos Location of the latest close between the day's low (0) and high (1) so far.
+dayvol Total volume since the first bar of the day.
+dvwap Cumulative volume-weighted typical price, reset at the start of each day.
+fromopen Percentage change from the first opening price of the day.
+orb High and low of the first N bars, available when the Nth bar closes.
+prevday Open, high, low and close of the previous trading date in the data.
+prevmonth Open, high, low and close of the last completed calendar month in the data.
+prevweek Open, high, low and close of the last completed week in the data.
+todvol Divide bar volume by the mean of earlier observations at the same time of day.
+vwapdist Percentage difference between the close and the current day's VWAP.
+adv Mean of close times volume, in units of the quote currency per bar.
+amihud Mean absolute fractional return per million units of traded value.
+csspread Estimate the fractional spread from two consecutive high-low ranges. Floor at zero.
+rollspread Twice the square root of negative lag-one price-change covariance, in price units.
+zerorate Fraction of bars whose closing price equals the preceding close.
+ac Difference between the Awesome Oscillator and its moving average.
+ao Fast minus slow simple moving average of the high-low midpoint.
+apo Fast minus slow exponential moving average of the close, in price units.
+bop Average of the signed candle body divided by the bar's range.
+brar Compare buying and selling pressure relative to the previous close and current open.
+cci Deviation of typical price from its mean, divided by 0.015 times mean absolute deviation.
+cfo Percentage difference between the close and the fitted regression endpoint.
+change Current close minus the close N bars earlier, in price units.
+cmo Net price change divided by the sum of absolute changes, scaled by 100.
+cog Negative price-weighted mean position, with position 1 assigned to the newest close.
+coppock Weighted moving average of the sum of two percentage rates of change.
+crsi Mean of price RSI, streak RSI and the percentile rank of the latest return.
+demarker Upward high changes as a fraction of upward high and downward low changes.
+disparity Percentage difference between the close and its simple moving average.
+dpo Earlier close less the current moving average. The lag is floor(window / 2) + 1 bars.
+elder Distances from the exponential average to the high and low, in price units.
+er Absolute net change divided by the total distance traveled by the closing price.
+fisher Fisher transform of the smoothed position of median price within its recent range.
+fitp Sign of formation return times (fraction of down bars - fraction of up bars). Flat bars count.
+formation Cumulative fractional return over the window ending skip bars ago.
+imi Fraction of total candle body length attributable to rising bars, scaled by 100.
+kst Weighted sum of four smoothed rates of change with a moving average signal.
+macd Difference between two exponential averages and its smoothed signal line.
+mach MACD line less the signal line.
+momentum Fractional change in the closing price over the selected window.
+ppo Difference between two exponential averages as a percentage of the slow average.
+psy Percentage of bars with a higher close than the preceding bar.
+rmi Wilder-smoothed gains relative to absolute changes over the specified lag.
+roc Percentage change from the close N bars ago.
+rsi Wilder-smoothed gains as a percentage of total smoothed gains and losses.
+smi Smoothed distance from the center of the range relative to its smoothed half-width.
+srsi Stochastic oscillator applied to the relative strength index.
+sto Smoothed position of the close within the trailing high-low range.
+streak Count consecutive gains as positive bars and consecutive losses as negative bars.
+trix Percentage rate of change of a triple exponential moving average.
+tsi Ratio of double-smoothed changes to double-smoothed absolute changes, scaled by 100.
+uo Weighted buying pressure relative to true range over three horizons.
+vigor Smoothed candle body relative to smoothed range, with a signal line.
+willr Distance below the trailing high expressed on a scale from -100 to 0.
+avgprice Arithmetic mean of the open, high, low and close.
+breakout A close above the previous range gives 1. A close below gives -1. Otherwise 0.
+clv Position of the close within the bar, from -1 at the low to 1 at the high.
+fib Retracement levels measured down from the trailing high toward the trailing low.
+gap Percentage change from the preceding close to the current open.
+heikin Synthetic OHLC bars. Trade execution continues to use the original prices.
+highdist Percentage difference between the close and the highest high in the window.
+lowdist Percentage difference between the close and the lowest low in the window.
+medianprice Midpoint of the current high and low.
+midprice Midpoint of the highest high and lowest low in the window.
+nr A value of 1 identifies a range strictly narrower than all others in the window.
+peb Symmetric percentage bands around the selected average.
+pev Price envelope with separate upper and lower percentages available.
+phl Local extremes confirmed after the specified number of bars to the right.
+piv Pivot, support and resistance levels from the preceding period.
+priorhigh Highest high in the preceding window, excluding the current bar.
+priorlow Lowest low in the preceding window, excluding the current bar.
+typprice Arithmetic mean of the high, low and close.
+wclprice Average of the high, low and two copies of the close.
+downside Annualized root mean square of negative returns with gains set to zero.
+drawdown Fractional change from the highest close within the window.
+es Mean one-bar loss at or beyond the specified historical loss quantile.
+gainpain Net return sum divided by the absolute sum of negative returns.
+hvar Negative of the lower return quantile at the specified confidence.
+maxdd Worst peak-to-trough fractional return with both endpoints inside the window.
+omega Total gains divided by total absolute losses, using a threshold of zero.
+sharpe Annualized ratio of mean return to sample standard deviation at a zero cash rate.
+sortino Annualized arithmetic return divided by downside deviation at a zero target.
+tailratio Absolute 95th percentile of returns divided by the absolute 5th percentile.
+ulcer Root mean square of rolling percentage drawdowns.
+underwater Number of bars since the close last reached its running high.
+angle Arctangent of the fitted slope in degrees. The value depends on the price units.
+autocorr Correlation between returns and returns shifted by lag bars.
+entropy Entropy of the frequencies of up, down and unchanged closes, in bits.
+intercept Fitted value at the first bar of the regression window.
+kurtosis Sample excess kurtosis of one-bar returns.
+logret Natural logarithm of the ratio of the latest close to the close N bars ago.
+mad Median absolute distance from the median closing price.
+pvcorr Correlation between closing price and volume over the window.
+quartiles The 25th, 50th and 75th percentiles of closing prices.
+rank Rank of the current close divided by the window length, with ties averaged.
+robustz Difference from the median divided by 1.4826 times median absolute deviation.
+rsquared Fraction of price variance explained by a linear trend in time.
+skew Sample skewness of one-bar returns.
+slope Fitted change in closing price per bar.
+stderr Residual standard error around a fitted straight line.
+zscore Distance from the mean close in sample standard deviations.
+adx Wilder-smoothed directional movement index. Higher values indicate a stronger trend.
+adxr Mean of current ADX and ADX one window ago.
+alligator Three displaced Wilder averages of the high-low midpoint.
+alma Weighted average with Gaussian weights controlled by offset and sigma.
+aroon Recency of the highest high and lowest low, and the difference between the two.
+dema Twice the exponential average less a second smoothing of that average.
+di Smoothed positive and negative directional movement relative to true range.
+dm Smoothed advances in highs and declines in lows, retaining the larger move on each bar.
+dma Shift a moving average forward by the specified number of bars.
+dx Absolute difference of the directional indicators divided by their sum, scaled by 100.
+ema Recursive average with smoothing factor 2 / (window + 1) at the default settings.
+gmma Two families of exponential averages with short and long lookbacks.
+hma Weighted averages at different horizons combined to reduce lag.
+ichimoku Conversion and base lines with the two cloud spans visible at the current bar.
+kama Adaptive smoothing based on the ratio of net price change to total movement.
+linreg Fitted closing price at the end of a trailing linear regression.
+lrc A fitted trend line with upper and lower limits based on regression residuals.
+mama Adaptive moving average and its slower following average.
+mgd Adjust the rate of smoothing as a function of price relative to the previous average.
+psr A trailing stop that accelerates toward new extremes and reverses when crossed.
+rma Recursive average with a smoothing factor of 1 / window.
+signosc Difference between two exponential averages of the sign of each close change.
+sma Arithmetic mean of the most recent closes.
+stc Two smoothed stochastic transformations of the difference between two EMAs.
+supersmooth Recursive low-pass filter of the close.
+supertrend Trailing band offset from median price by a multiple of average true range.
+tema Combine one, two and three stages of exponential smoothing to reduce lag.
+tillson Three stages of generalized double exponential smoothing.
+trima Two simple moving averages in sequence give greater weight to the middle bars.
+tsf One-bar extrapolation of the fitted price trend, recorded at the forecast date.
+vhf Range of closing prices divided by the sum of absolute close changes.
+vidya Exponential smoothing with a rate proportional to absolute Chande momentum.
+vortex Sum high-to-prior-low and low-to-prior-high distances relative to true range.
+wma Linear weights increase from 1 on the oldest bar to N on the newest.
+zlema Exponential average of the close adjusted by its change over a half-window lag.
+accbands Average the high and low after adjusting them for the bar's relative range.
+adr Mean high minus low per bar. Daily bars give the average daily range.
+atb Upper and lower bands set a multiple of average true range from the center line.
+atr Wilder average of true range, in price units.
+ats Long and short trailing stops and the currently active stop.
+bbw Width of the Bollinger envelope as a percentage of its center line.
+bol Moving average with bands a specified number of standard deviations away.
+chaikinvol Percentage change in the exponential average of the high-low range.
+chandelier Offset the trailing high and low by a multiple of average true range.
+chop Compare total true range with the distance between the window's extremes.
+don Trailing highest high, lowest low and their midpoint.
+ewmvol Annualized square root of exponentially weighted squared returns.
+expansion Current true range divided by the preceding window's mean true range.
+gk Annualized estimator combining log high-low and close-open ratios.
+hv Annualized sample standard deviation of one-bar log returns.
+kel Channels around an exponential average using a multiple of average true range.
+mass Sum ratios of single to double smoothed high-low ranges.
+natr Average true range as a percentage of the current close.
+parkinson Annualized volatility from squared log high-low ratios.
+percentb Position of the close between the lower band (0) and upper band (1).
+rsvol Annualized range estimator using the high and low relative to the open and close.
+rv Annualized sample standard deviation of one-bar simple returns.
+rvi Smoothed volatility on rising closes as a percentage of total smoothed volatility.
+sdc Deviation bands around a regression line or moving average.
+squeeze A value of 1 means both Bollinger bands lie inside the specified ATR channel.
+starc Simple moving average plus and minus a multiple of average true range.
+trange Largest of the high-low range and the distances from the previous close to either extreme.
+wvf Distance from the highest recent close to the current low, as a percentage of that close.
+yz Annualized estimator combining opening gaps, intrabar returns and range variation.
+adl Cumulative volume weighted by the location of each close in its bar.
+adosc Difference between fast and slow exponential averages of accumulation/distribution.
+bwfi High-low range per unit of volume.
+cmf Sum volume weighted by close location and divide by total volume.
+eom Average midpoint change times range, scaled by inverse volume.
+force Exponential average of volume times the change in closing price.
+mfi Positive money flow as a percentage of total directional money flow.
+nvi Index starting at 1,000 that compounds returns only when volume declines.
+obv Starting at zero, add volume on higher closes and subtract it on lower closes.
+pvi Index starting at 1,000 that compounds returns only when volume increases.
+pvo Difference between fast and slow volume averages as a percentage of the slow average.
+pvt Cumulative sum of volume times the fractional return.
+rvol Current volume divided by average volume in the preceding window.
+rvwap Volume-weighted typical price over a moving window.
+updown Total volume on rising closes divided by total volume on falling closes.
+vfi Limit extreme volume and exclude price changes below a volatility threshold.
+volz Difference from the mean volume in sample standard deviations.
+vroc Percentage change in volume over the window.
+vrsi Wilder relative strength index calculated on volume.
+vwa Volume-weighted typical price accumulated from the first loaded bar.
+vwapbands Rolling VWAP plus and minus volume-weighted standard deviations.
+vwma Average close weighted by volume over the window.
+wad Cumulative price movement measured from the true low or high according to direction.

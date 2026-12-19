@@ -3,30 +3,14 @@ import pandas as pd
 
 
 class BOL(Indicator):
-    """
-    Bollinger Bands (BOL)
-
-    Middle Band: SMA or EMA of the selected column
-    Upper Band : Middle + mult * rolling_std
-    Lower Band : Middle - mult * rolling_std
-
-    Args:
-        window (int): lookback period (default 20)
-        column (str): which column to use (default 'close')
-        mult (float): standard deviation multiplier (default 2.0)
-        method (str): 'sma' (classic) or 'ema'
-        ddof (int): degrees of freedom for std (0=population, 1=sample)
-        min_periods (int|None): required observations for value (default=window)
-        adjust (bool): whether to adjust EMA (default=False)
-
-    Returns:
-        pd.DataFrame: with columns ['BOL.mid', 'BOL.upper', 'BOL.lower']
-    """
+    """Bollinger bands around a simple or exponential average. The half-width
+    is mult times the rolling price standard deviation (ddof=0 for population,
+    ddof=1 for sample). The result contains mid, upper and lower."""
     category = "volatility"
     slug = "bol"
     name = "Bollinger Bands"
-    indicator_type = IndicatorType.BANDS  # plural
-    plot_row = 0  # typically plotted on price chart
+    indicator_type = IndicatorType.BANDS
+    plot_row = 0
 
     def __init__(
         self,

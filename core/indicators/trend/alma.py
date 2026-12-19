@@ -1,33 +1,14 @@
-from ..base import Indicator, IndicatorType
+from .._study import PriceTrend
 import pandas as pd
 import numpy as np
 
 
-class ALMA(Indicator):
-    """
-    Arnaud Legoux Moving Average (ALMA)
-
-    Parameters:
-        window (int): lookback period (default 20)
-        offset (float): center offset in [0, 1], typical 0.85
-        sigma (float): controls Gaussian width (typical 6)
-
-    Formula:
-        m = offset × (window − 1)
-        s = window / sigma
-        w_i = exp(−(i − m)² / (2 × s²)), i = 0..window−1 (normalized to sum = 1)
-        ALMA_t = Σ w_i × price_{t−window+1+i}
-
-    Notes:
-        - Smoother than SMA/EMA with reduced lag.
-        - `offset` controls how far the center of mass is shifted toward recent data.
-        - `sigma` controls smoothness (larger = smoother).
-    """
-    category = "trend"
+class ALMA(PriceTrend):
+    """Arnaud Legoux average with normalized Gaussian weights.
+    The center is offset * (window - 1), measured from the oldest bar.
+    The standard deviation is window / sigma."""
     slug = "alma"
     name = "Arnaud Legoux Moving Average"
-    indicator_type = IndicatorType.LINE
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -44,8 +25,7 @@ class ALMA(Indicator):
         if sigma <= 0:
             raise ValueError("ALMA: sigma must be > 0")
 
-        self.window = int(window)
-        self.column = column
+        super().__init__(window, column)
         self.offset = float(offset)
         self.sigma = float(sigma)
         self.min_periods = window if min_periods is None else int(min_periods)
@@ -58,9 +38,6 @@ class ALMA(Indicator):
         w = np.exp(-((i - m) ** 2) / (2.0 * (s ** 2)))
         w /= w.sum()
         self._weights = w.astype(float)
-
-    def required_columns(self):
-        return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
         from .wma import weighted

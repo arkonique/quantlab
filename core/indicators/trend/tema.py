@@ -9,9 +9,7 @@ class TEMA(DEMA):
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
         n = self.window
-        mp = n if self.min_periods is None else self.min_periods
-        first = self._ema(df[self.column].astype(float), n, mp, self.adjust)
-        second = self._ema(first, n, mp, self.adjust)
+        first, second, mp = self._passes(df)
         third = self._ema(second, n, mp, self.adjust)
         result = 3 * first - 3 * second + third
         result.name = f"TEMA({n})"

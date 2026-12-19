@@ -1,26 +1,15 @@
-from ..base import Indicator, IndicatorType
+from .._study import PriceTrend
 import pandas as pd
 import numpy as np
 from math import isfinite, isnan
 
 
-class MGD(Indicator):
-    """
-    McGinley Dynamic (MD) — John R. McGinley, Jr.
-
-    Adaptive smoother that automatically adjusts to market speed:
-        MGD_t = MGD_{t-1} + (Price_t - MGD_{t-1}) / (N * (Price_t / MGD_{t-1})^4)
-
-    Notes:
-    - Reduces whipsaws and lag compared to standard MAs.
-    - Common N values: 10–20 (higher = smoother, slower).
-    - The first valid value is seeded using an SMA(N) by default.
-    """
-    category = "trend"
+class MGD(PriceTrend):
+    """John McGinley's dynamic average.
+    Seed the first complete window with its mean or last price.
+    Each update divides the price gap by window * (price / average) ** 4."""
     slug = "mgd"
     name = "McGinley Dynamic"
-    indicator_type = IndicatorType.LINE
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -29,28 +18,14 @@ class MGD(Indicator):
         min_periods: int | None = None,
         seed: str = "sma",  # 'sma' or 'price'
     ):
-        """
-        Args:
-            window (int): N in the McGinley formula (typ. 10–20).
-            column (str): Input price column (e.g., 'close').
-            min_periods (int | None): Minimum bars before emitting a value.
-                                      Defaults to `window` for SMA-like behavior.
-            seed (str): How to seed the first MGD value at the first valid index:
-                        'sma' -> use SMA(window) at that index,
-                        'price' -> use the raw price at that index.
-        """
         if window <= 0:
             raise ValueError("window must be > 0")
         if seed not in {"sma", "price"}:
             raise ValueError("seed must be 'sma' or 'price'")
 
-        self.window = int(window)
-        self.column = column
+        super().__init__(window, column)
         self.min_periods = window if min_periods is None else int(min_periods)
         self.seed = seed
-
-    def required_columns(self):
-        return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.Series:
         n = self.window

@@ -1,242 +1,372 @@
-"""Run with reportlab and pandas installed to regenerate the packaged manual."""
+"""Build the command appendix, user's guide and indicator reference.
+
+Requires reportlab, numpy and pandas. Run python tools/manual.py from a checkout.
+The guide uses one H1 per topic, H2 subheads, indented samples and key | value rows.
+"""
+from collections import defaultdict
+from io import BytesIO
+import inspect
+import math
 from pathlib import Path
+import re
 import runpy
 import sys
-from reportlab.pdfgen.canvas import Canvas
+from textwrap import dedent
+
+import numpy as np
+import pandas as pd
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import Paragraph
+from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT))
-from core.indicators import discover_all
-from core.indicators.base import Indicator
+TOOLS = ROOT/"tools"
+sys.path.insert(0, str(ROOT))
+commands = runpy.run_path(str(ROOT/"quantlab1/commands.py"))
+studies = runpy.run_path(str(ROOT/"quantlab1/studies.py"))
+catalog = studies["catalog"]()
+groups = commands["GROUPS"]
+guide = (TOOLS/"guide.md").read_text(encoding="utf8").strip()
+chapters = [chunk.split("\n", 1) for chunk in re.split("^# ", guide, flags=re.M)[1:]]
+notes = (TOOLS/"indicator_notes.txt").read_text(encoding="utf8").splitlines()
+definitions = dict(row.split(" ", 1) for row in notes)
+assert len(notes) == len(catalog) and definitions.keys() == catalog.keys(), definitions.keys() ^ catalog.keys()
 
-discover_all()
-groups = runpy.run_path(str(ROOT/"quantlab1/commands.py"))["GROUPS"]
+# Each item in this table describes a category, never an individual study.
+categories = {
+    "candles": ("Candlestick patterns", "Candle bodies, wicks, gaps and reversals",
+        "A pattern is recorded on its last bar. Zero means no match. A match is 1 for a bullish or unsigned pattern and -1 for a bearish pattern. These are geometric tests. Only patterns that specify a preceding trend test for one."),
+    "intraday": ("Intraday", "Session levels, opening ranges and daily VWAP",
+        "A day begins at the first bar of a new date in the normalized timestamps. Zoned timestamps convert to UTC. A three-bar opening range needs three observations on the same date."),
+    "liquidity": ("Liquidity", "Trading activity and estimated spreads",
+        "These estimates use bar data. A quote or order book supplies observed bid and ask prices. The units differ across measures, particularly between absolute and fractional spreads."),
+    "momentum": ("Momentum", "Price changes, persistence and oscillators",
+        "A rise from 100 to 110 gives a change of 10, a return of 0.10 and a rate of change of 10%."),
+    "price": ("Price", "Price transforms, ranges and support levels",
+        "The current bar is included in a trailing range unless the definition specifies a previous window or period. Levels that require later confirmation first appear on the confirmation bar."),
+    "risk": ("Risk", "Drawdowns, downside risk and return ratios",
+        "Drawdowns and one-bar losses are fractions unless the indicator specifies a percentage. Annualized ratios use the periods argument of the indicator. Use 252 for daily bars on a 252-session calendar."),
+    "statistics": ("Statistics", "Rolling distributions, dependence and regression",
+        "Regression studies fit price against equally spaced bar numbers. A slope is measured in price units per bar, regardless of the elapsed clock time between observations."),
+    "trend": ("Trend", "Moving averages, trend strength and direction",
+        "Use the price-scale averages as chart overlays. Directional studies distinguish the direction of a move from its strength. For example, ADX can rise in a falling market."),
+    "volatility": ("Volatility", "True range, volatility estimates and channels",
+        "Range measures are in price units unless marked as percentages. Annualized estimates use their own periods argument. For comparable results use the same bar interval, lookback and annualization factor."),
+    "volume": ("Volume", "Volume averages, money flow and accumulation",
+        "These studies use the volume field supplied with each bar. If volume is missing, the loader inserts zeros. A ratio with a zero denominator may have no value. For volume grouped by price, see the Volume profiles chapter."),
+}
+by_group = defaultdict(list)
+for key, (group, factory) in sorted(catalog.items()):
+    by_group[group].append(key)
+assert set(categories)==set(by_group)
+pages = {}
+for group, keys in by_group.items():
+    count = math.ceil(len(keys)/14)
+    pages[group] = [keys[round(i*len(keys)/count):round((i+1)*len(keys)/count)] for i in range(count)]
+
+# Destinations and page numbers come from the same plan as the body and bookmarks.
+appendix = [*groups,"Startup options and aliases"]
+titles = [title for title,_ in chapters]
+plan = ["Contents",*titles,"Indicator directory"]
+for key, (title,_,_) in categories.items():
+    plan += [title]*len(pages[key])
+plan.extend(appendix)
+dest = {title:plan.index(title)+1 for title in set(plan)}
 out = ROOT/"quantlab1/QuantLab1-Manual.pdf"
-pdf = Canvas(str(out),pagesize=(612,792),invariant=1)
-pdf.setTitle("QuantLab 1 | Terminal and Python manual")
-pdf.setAuthor("QuantLab 1")
-ink,gray,teal,pale = "#122F44","#466076","#007D72","#EDF5F5"
+buffer = BytesIO()
+pdf = Canvas(buffer, pagesize=(612,792), invariant=1)
+pdf.setTitle("QuantLab 1 | User's guide and reference")
+pdf.setAuthor("QuantLab")
+ink, muted, teal, pale, rule = "#142E40","#445F70","#00685E","#EFF6F5","#C8D8DC"
+regular, bold, mono, heavy = "Helvetica","Helvetica-Bold","Courier","Courier-Bold"
 page = 0
+y = 0
 
 
-def line(x,y,text,size=11,font="Helvetica",color=ink):
+def line(x, top, text, size=11, font=regular, color=ink, right=564):
+    assert x + pdf.stringWidth(text,font,size) <= right+.5, (page, text, x, right)
     pdf.setFillColor(HexColor(color))
     pdf.setFont(font,size)
-    assert pdf.stringWidth(text,font,size)+x<=581,(text,x)
-    pdf.drawString(x,792-y,text)
+    pdf.drawString(x,792-top,text)
 
 
-def start(title,section):
+def bar(top, color=rule, x=48, end=564):
+    pdf.setStrokeColor(HexColor(color))
+    pdf.setLineWidth(.6)
+    pdf.line(x,792-top,end,792-top)
+
+
+def link(x, top, text, title, size=10, font=bold, right=564):
+    line(x,top,text,size,font,teal,right)
+    pdf.linkRect("",str(dest[title]),(x,789-top,x+pdf.stringWidth(text,font,size),795-top+size),
+                 relative=0,thickness=0)
+
+
+def start(title, label, section, *, root=None, subtitle=""):
     global page,y
     if page:
-        assert y<=755,(page,y)
+        assert y <= 750,(page,y)
         pdf.showPage()
     page += 1
+    assert plan[page-1]==title, (page,title)
     pdf.bookmarkPage(str(page))
-    pdf.addOutlineEntry(title,str(page))
-    line(44,44,"QUANTLAB   /   01",11,"Helvetica-Bold",teal)
-    line(391,44,section.upper(),9,"Helvetica-Bold",gray)
-    line(44,95,title,26,"Helvetica-Bold")
-    pdf.setStrokeColor(HexColor("#CCDCDF"))
-    pdf.line(44,674,568,674)
-    pdf.line(44,49,568,49)
-    line(44,765,"TERMINAL   +   PYTHON     /     1.2",9,"Helvetica-Bold",gray)
-    line(545,765,f"{page:02}",10,"Helvetica-Bold",teal)
-    y = 142
+    if root:
+        pdf.bookmarkPage(root)
+        pdf.addOutlineEntry(root,root,level=0)
+    if title not in ("Contents","Indicator directory") and dest[title]==page:
+        pdf.addOutlineEntry(f"{label}   {title}",str(page),level=1)
+    line(48,36,"QuantLab 1",13,bold)
+    line(138,36,"User's guide and reference",10,regular,muted)
+    line(564-pdf.stringWidth(section,bold,10),36,section,10,bold,teal)
+    bar(48,teal)
+    if title==appendix[0]:
+        label,title = "B","Command reference"
+    if label:
+        line(48,87,label,17,bold,teal,111)
+    line(114 if label else 48,87,title,25,"Times-Bold")
+    if subtitle:
+        line(564-pdf.stringWidth(subtitle,mono,9.5),86,subtitle,9.5,mono,muted)
+    bar(747)
+    link(48,768,"Commands",appendix[0])
+    link(140,768,"Guide contents","Contents")
+    link(253,768,"Indicator directory","Indicator directory")
+    line(535,768,str(page),11,bold)
+    y = 117
 
 
-def heading(title):
-    global y
-    line(44,y,title,14,"Helvetica-Bold",teal)
-    y += 21
+body = ParagraphStyle("Body",fontName=regular,fontSize=10.9,leading=14.8,
+                      textColor=HexColor(ink),splitLongWords=False)
 
 
 def para(text):
     global y
-    for row in simpleSplit(text,"Helvetica",11,518):
-        line(44,y,row)
-        y += 15
-    y += 11
+    assert text.count("`")%2==0
+    parts = escape(text).split("`")
+    rich = "".join(f'<font name="Courier-Bold" size="9.8" color="{teal}">{s}</font>'
+                   if i%2 else s for i,s in enumerate(parts))
+    p = Paragraph(rich,body)
+    _,height = p.wrap(516,792)
+    p.drawOn(pdf,48,792-y-height+11)
+    y += height+9
+
+
+def heading(text):
+    global y
+    line(48,y+2,text,13,bold,teal)
+    y += 23
 
 
 def code(text):
     global y
-    rows = text.strip().splitlines()
+    rows = text.splitlines()
     pdf.setFillColor(HexColor(pale))
-    pdf.roundRect(44,792-y-15*len(rows)-1,524,15*len(rows)+15,6,stroke=0,fill=1)
+    pdf.rect(48,792-y-14*len(rows)+1,516,14*len(rows)+13,stroke=0,fill=1)
+    pdf.setFillColor(HexColor(teal))
+    pdf.rect(48,792-y-14*len(rows)+1,2,14*len(rows)+13,stroke=0,fill=1)
     for row in rows:
-        line(56,y+3,row,10.4,"Courier-Bold")
-        y += 15
-    y += 26
+        line(61,y+3,row,10.4,mono)
+        y += 14
+    y += 18
 
 
-def link(title,url):
+urls = {"Twelve Data":"https://twelvedata.com/account/api-keys",
+        "Alpaca":"https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data",
+        "Databento":"https://databento.com/portal/keys",
+        "IBKR":"https://www.interactivebrokers.com/docs/market-data/requirements"}
+
+
+def table(rows):
     global y
-    line(44,y,title,11,"Helvetica-Bold",teal)
-    pdf.linkURL(url,(44,792-y-3,550,792-y+11),relative=0)
-    y += 25
-
-
-start("From the first command to a report","Quick start")
-heading("Install for your account")
-para("Extract the setup ZIP and run one of these commands from its folder. Setup downloads and verifies private Python if needed, installs packages from PyPI, updates your user PATH and opens the provider menu. Internet access is required.")
-code("Windows PowerShell or CMD     .\\install.cmd\nmacOS or Linux                sh install.sh")
-para("Open a new terminal. Type quantlab to open the shell. Paste the commands below and press Enter, or run quantlab --example for an offline lesson. The ql1 and quantlab1 launchers also work.")
-heading("Run a first experiment")
-code("""demo
-i ema:5
-add ema20
-add stoploss 95
-strategy trend
-  buy if crossup(ema5, ema20)
-  sell if crossdown(ema5, ema20) or close < stoploss
-end
-costs 1 2 4
-bt trend 10000
-report
-chart""")
-para("Use Tab to complete commands and the up arrow for history. Enter help for the full reference, help risk for a topic, and help ema for parameter names. The following pages also appear in the PDF bookmarks.")
-heading("Save a lesson")
-para("Save commands in a UTF-8 file such as class.ql1. Run ql1 class.ql1 to keep working after it finishes. Use ql1 --batch class.ql1 for unattended runs. Separate commands with newlines or semicolons. A # starts a comment outside quotes. Quote paths containing spaces.")
-start("Choose a feed","Data and privacy")
-heading("Provider setup")
-para("Run setup again to change the default. The installer shows links and hides your input. Credentials go into the operating system keyring. An environment variable takes priority. Leave the key prompt blank to use an existing secret.")
-para("Yahoo supplies historical bars through yfinance with automatic price adjustment. Offline uses your files or demo. Neither needs a key. Twelve Data uses TWELVE_DATA_API_KEY and the time_series endpoint. Its response can contain fewer bars than requested.")
-link("Open the Twelve Data key dashboard","https://twelvedata.com/account/api-keys")
-para("Alpaca uses APCA_API_KEY_ID and APCA_API_SECRET_KEY. Pick iex or sip to match your US equity subscription. Use quote for the latest top bid and ask. A top quote represents one level per side. The book command accepts depth snapshots separately.")
-link("Read Alpaca's key and market data guide","https://docs.alpaca.markets/us/docs/getting-started-with-alpaca-market-data")
-link("Read Coinbase's public product book reference","https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-book")
-heading("Refresh a chart")
-code("""tAAPL:5m:250
-add vwap
-chart
-watch 30""")
-para("The linked browser chart checks a small local revision file. Each successful refresh updates the existing chart. Ctrl+C ends polling. Saved chart files are snapshots. Use ascii or unicode for a terminal chart. Watch consumes requests under your subscription.")
-para("Check the last timestamp and source with req. A provider may return delayed or partial bars. Timestamps with time zones convert to UTC. Set periods for your trading calendar before annualizing. Price adjustments, history, volume and date boundaries vary by provider.")
-heading("Engine and files")
-para("Check paths or quantlab1.engine(). Native builds accelerate standard EMA, Wilder RSI and compatible permutation tests. Set QUANTLAB1_ENGINE=python to force the portable backend.")
-para("Use paths to locate reports and custom_indicators. State lives under LocalAppData on Windows, Application Support on macOS or XDG data on Linux. Set QUANTLAB1_HOME for a separate classroom profile. Keep secrets out of history and scripts.")
-start("Find market depth","Market data")
-heading("Start without an account")
-para("Press Enter on a fresh installation for Yahoo and public Coinbase data. Choose 4 for offline use. Without stock depth permissions, use quote for the reported bid and ask, book FILE.csv for your own depth, or run examples/liquidity.ql1 for a synthetic example.")
-code("""sources
-tBTC-USD
-book 5
-tape
-add profile""")
-heading("Choose the search order")
-para("Enter 5,6,1 in setup to try IBKR, Databento and Yahoo in order. The installer adds only selected optional SDKs. Other saved credentials and public feeds are fallbacks. The first usable source wins. Short counts or shallow depth trigger a search for a longer sample. Each result comes from one feed.")
-para("Use r or watch to renew live snapshots. Files and historical depth stay pinned until replaced. Use book auto to switch back. The tape replaces bars as the sample for the volume profile. Use tape clear to detach it.")
-heading("IBKR stock data")
-para("Sign in to TWS or Gateway, enable socket access and Read-Only API, then match your port and choose an unused positive client ID. TWS defaults to 7497 for paper and 7496 for live. Gateway uses 4002 and 4001. Stock depth requires the relevant permissions. Paper orders stay in QuantLab.")
-link("Check IBKR market data requirements","https://www.interactivebrokers.com/docs/market-data/requirements")
-heading("Databento Nasdaq history and live access")
-para("Use DATABENTO_API_KEY. Nasdaq history includes 1m, 1h and 1d bars. Setup starts with a $0 estimated limit per historical request. A higher limit can incur costs on every refresh and fallback. Enable live access only with a subscription. Historical lookups use the first quote or depth event, or up to 1,000 trades, in the next minute.")
-link("Get a Databento key","https://databento.com/portal/keys")
-code("""tAAPL
-book at 2025-01-06T15:00:00Z 10""")
-for title,rows in groups.items():
-    start(title,"Command reference")
-    for syntax,description in rows:
-        line(44,y,syntax,10.8,"Courier-Bold",teal)
-        y += 16
-        for chunk in simpleSplit(description,"Helvetica",10.4,504):
-            line(53,y,chunk,10.4)
+    width = max(106, max(pdf.stringWidth(k,bold,10.4) for k,_ in rows)+18)
+    for key, detail in rows:
+        bar(y-12)
+        line(48,y,key,10.4,bold,teal)
+        if key in urls:
+            pdf.linkURL(urls[key],(48,789-y,48+width,804-y),relative=0)
+        for row in simpleSplit(detail,regular,10.5,515-width):
+            line(48+width,y,row,10.5)
             y += 14
-        y += 13
-    if title=="Variables":
-        heading("Reuse a value")
-        code("""define var1 = 3.2
-define enabled = true
-define ticker_name = "AAPL"
-define lengths = [5, 10, 15]
-define doubled = lengths * 2
-define avg = mean(lengths)
-define label = "Lesson 1"
-define settings = {"entry": 56, "stop": 52}
-vars""")
-        para("Numbers, quoted text, true, false and null are scalars. Numeric lists and vec(1,2,3) create vectors with elementwise arithmetic. Vector reductions include mean, sum, std, min and max. Other lists, tuples and dictionaries can hold mixed values.")
-        heading("Calculate a series")
-        code("""demo
-define fast = 5
-add ema $fast
-add ema20
-define spread = ema5 - ema20
-vars spread""")
-        para("Use $name to substitute a command argument at entry time. In conditions use the bare variable name. Series formulas recompute against the current bars. A literal vector is positional and must match the bar count for comparisons. Store definitions in a script to reuse them.")
-    if title=="Getting around":
-        heading("From the operating system terminal")
-        code("""quantlab [FILE.ql1] [-c "commands"] [--batch]
-ql1 --example
-ql1 --setup
-ql1 --home "classroom" --batch -c "demo; i sma:10; p"
-ql1 --help""")
-        heading("Paste several commands")
-        para("Paste a block at the prompt and press Enter. Blank lines and comments are allowed. If a line fails, the shell shows its number and stops the remaining commands. Use cancel to discard an unfinished strategy.")
-        para("A failed script stops at the first error with the file and line number. Earlier commands remain in the session. Batch mode returns a nonzero exit code on failure. The --home option isolates settings, scripts and paper transactions.")
-    if title=="Research and reports":
-        heading("Read the exports")
-        para("Each test updates its own HTML file under reports. Use report FILE before running another test to preserve a named copy. HTML contains interactive plots and up to 200 detail rows. PDF and image exports show charts and metrics. Use CSV for the full detail table.")
-start("Indicator catalog","Built-in studies")
-extra = {"atr":"Average True Range","rv":"Annualized rolling volatility","zscore":"Rolling price z-score",
-         "momentum":"Simple lookback return","priorhigh":"Previous window high"}
-rows = sorted([(k,v.name) for k,v in Indicator._registry.items()]+list(extra.items()))
-for i,(key,name) in enumerate(rows):
-    x = 44+266*(i//18)
-    top = 142+(i%18)*20
-    line(x,top,key,10,"Courier-Bold",teal)
-    line(x+64,top,name,10)
-y = 516
-heading("Parameter and field names")
-para("Use il to discover scripts, help bol to inspect arguments and show to see actual output names. Aliases include vwap for vwa, bb and bollinger for bol, and mom for momentum. VWAP uses cumulative typical-price volume over loaded bars.")
-code("""i bol:20,mult=2.5
-add ema 10 as fast
-add macd
-show
-define upper_gap = close - bol20_upper""")
-para("A pivot high or low appears after its right-hand confirmation bars. The priorhigh study excludes the current high. Warm-up values may be missing.")
-start("Read the test results","Methods")
-heading("Signals and timing")
-para("Use open, high, low, close, volume or o, h, l, c, v. Operators include + - * /, < <= > >= = == !=, parentheses, and, or. lag(close, 1) accesses the previous close. crossup(a,b) requires a > b now and a <= b previously. crossdown reverses that test.")
-para("A backtest reads completed bars and fills at the next open. A stoploss line is a reference for your conditions. A close-based exit can fill well past the level. Positions are long only. Open holdings are marked at the last close. Costs apply on executed orders.")
-heading("Risk example from the class")
-code("""costs 0 0 0
-risk 3000 30 56 52 64
-costs 1 2 4
-risk 3000 30 56 52 64""")
-para("Before expenses, the $4 stop distance allows seven shares on a $30 budget, risking $28 for a planned $56 gain. The second run adds a $1 order fee, 2 basis points of slippage per side and half of the 4 basis point spread per fill. The share limit also checks available cash.")
-heading("Backtest and walk-forward")
-para("Buy and hold uses the same dates, starting capital, whole shares and entry expenses. Gross equity adds fees and friction back on identical fills. Net equity includes these costs. Sharpe uses zero risk-free return. Expectancy averages completed trade P&L. Walk compares rules in training windows, then starts each test flat and reports the mean across folds.")
-heading("Three ways to simulate")
-para("Monte Carlo uses geometric Brownian motion with annual drift and volatility in decimals. Bootstrap samples observed returns with replacement. Moving blocks stay within the sample. Circular blocks may wrap across its ends. P05 and P95 are path percentiles. Results depend on the model, history and seed.")
-para("Permutation shuffles close returns without replacement, keeping relative OHLC and volume together. It reruns the same rules and compares net return. The one-sided p-value is (1 + scores at least as high) / (1 + shuffles). This assumes exchangeability. Selecting rules after viewing outcomes can bias results.")
-start("Extend QuantLab","Python SDK")
-heading("Write a custom study")
-para("Run paths. Copy _example.py to medianline.py in custom_indicators. Edit the copy, save it and enter add medianline 15. Use remove medianline15 before re-adding an edited script. An underscore prefix keeps templates out of discovery.")
-code("""PANEL = 0
+        y += 10
+    y += 4
 
-def compute(df, window=15):
-    return df.close.rolling(window).median()""")
-para("Return a Series or a DataFrame with the original datetime index. Set PANEL = 1 for a separate subplot. The shell runs these scripts as Python with your account permissions. Use trusted code and ensure the calculation never looks ahead.")
-heading("Use the same session from Python")
-para("Use the interpreter printed by the installer or install the wheel into your existing environment with python -m pip install followed by the wheel path.")
-code("""from quantlab1 import Lab, Costs, demo, monte_carlo
 
-lab = Lab()
-lab.load("DEMO", demo(), source="Synthetic")
-lab.add("ema", 20)
-lab.define("limit", "0.98 * ema20")
-lab.strategy("trend", "close > ema20", "close < limit")
-lab.costs = Costs(fee=1, slippage=2, spread=4)
-result = lab.backtest("trend", cash=10000)
-print(result.metrics)
-result.export("trend.html")
-lab.block_bootstrap(block=5).export("paths.pdf")
-lab.permutation("trend", runs=50).export("null.png")
-monte_carlo(.08, .20).export("mc.html")""")
-para("Use lab.ticker('AAPL') to request configured bars, lab.refresh() to reload, or lab.file('LAB', 'market.csv') for a local file. Use lab.frame to read OHLCV and study columns. Paper orders share the local account with the shell.")
-assert y<=755,y
+def guide_page(content):
+    # Keep blank lines inside samples. A new paragraph outside a sample ends it.
+    content = re.sub(r"^(    .*)\n\n(?=    )", r"\1\n    \n", content.strip("\n"), flags=re.M)
+    blocks = content.split("\n\n")
+    for block in blocks:
+        if block.startswith("## "):
+            heading(block[3:])
+        elif block.startswith("    "):
+            code(dedent(block))
+        elif " | " in block:
+            table([row.split(" | ",1) for row in block.splitlines()])
+        else:
+            para(block)
+
+
+start("Contents","","User's guide",root="User's guide")
+for number,title in [*[(str(i),t) for i,t in enumerate(titles,1)], ("A","Indicator directory"), ("B",appendix[0])]:
+    bar(y-11)
+    line(48,y+5,number,11,bold,muted)
+    link(89,y+5,"Command reference" if number=="B" else title,title,11.4)
+    line(535,y+5,str(dest[title]),11,bold)
+    y += 28
+y += 10
+para("Chapters 1 and 2 use simulated prices and require no data subscription. The script in chapter 2 supplies the strategy used in the backtest and resampling examples. The examples directory in the setup archive contains the market, order book and trade files.")
+for index,(title,content) in enumerate(chapters,1):
+    start(title,str(index),"User's guide")
+    guide_page(content)
+
+
+start("Indicator directory","A","Indicator reference",root="Appendix A. Indicator reference")
+para(f"The {len(catalog)} built-in studies are grouped by category and sorted by code. Each section lists the main parameters with their defaults and the output names for studies that return several columns.")
+line(48,y,"Category",10,bold,muted)
+line(180,y,"Coverage",10,bold,muted)
+line(461,y,"Studies",10,bold,muted)
+line(524,y,"Pages",10,bold,muted)
+y += 21
+for key,(title,summary,_) in categories.items():
+    bar(y-11)
+    link(48,y+4,title,title,10.4,bold,176)
+    line(180,y+4,summary,10.25,regular,ink,455)
+    line(472,y+4,str(len(by_group[key])),10.5)
+    first, last = dest[title], dest[title]+len(pages[key])-1
+    link(524,y+4,str(first) if first==last else f"{first}-{last}",title,10.5)
+    y += 28
+y += 8
+heading("Reading an entry")
+code("il trend\nhelp i di\nadd di 14\nshow")
+para("The study code `di` denotes the directional indicators. Both `add di window=14` and `add di 14` create `di14_plus` and `di14_minus`. The entry lists the field suffixes plus and minus.")
+para("With `add di`, the fields are `di_plus` and `di_minus`. A single-output study uses its own name as the field. Use `help i CODE` for all optional arguments and `show` for the current column names.")
+heading("Other entries in the shell")
+para("The shell also lists custom scripts and two chart layers. The `profile` and `poc` commands draw volume by price and its point of control. They have no per-bar output column.")
+link(48,y,"Volume profiles","Volume profiles")
+link(180,y,"Custom indicators","Custom indicators")
+
+
+def details(key, bars):
+    _, factory = catalog[key]
+    params = []
+    for name,p in inspect.signature(factory).parameters.items():
+        if name in ("df","column","adjust","min_periods","ddof") or name.endswith("_col"):
+            continue
+        if p.default is not None:
+            params.append(f"{name}={p.default}")
+    columns = studies["Study"](None,key).apply(bars).columns
+    suffixes = ", ".join(c[len(key)+1:] for c in columns) if len(columns)>1 else ""
+    return factory.name,"  ".join(params),suffixes
+
+
+# Determine names from the actual outputs, including legacy class-based studies.
+rng = np.random.default_rng(42)
+close = 100 + np.cumsum(rng.normal(0,.3,320))
+bars = pd.DataFrame(dict(open=close-.1, high=close+.5, low=close-.5, close=close,
+                         volume=rng.integers(100,5000,len(close))),
+                    index=pd.date_range("2023-01-01",periods=len(close)))
+for index,(group,(title,_,intro)) in enumerate(categories.items(),1):
+    for part,keys in enumerate(pages[group]):
+        span = f"{keys[0]} - {keys[-1]}"
+        start(title,f"A.{index}","Indicator reference",subtitle=span)
+        if not part:
+            para(intro)
+        entries = [(k,*details(k,bars)) for k in keys]
+        heights = [33+12*bool(params or fields)+12*bool(params and fields and
+                   pdf.stringWidth(params+"    Fields  "+fields,mono,9.2)>493) for _,_,params,fields in entries]
+        bottom = 710 if "fitp" in keys else 731
+        padding = min(11,(bottom-y-sum(heights))/len(keys))
+        assert padding>=0,(page,padding)
+        for (key,name,params,fields),height in zip(entries,heights):
+            bar(y-7)
+            line(48,y+7,key,10.9,heavy,teal,148)
+            line(149,y+7,name,10.9,bold)
+            line(48,y+21,definitions[key],10.35)
+            if params:
+                line(48,y+34,params,9.2,mono,muted)
+            if fields:
+                offset = pdf.stringWidth(params+"    ",mono,9.2) if params and height==45 else 0
+                line(48+offset,y+(46 if height==57 else 34),"Fields  "+fields,9.2,mono,muted)
+            y += height+padding
+        if group=="liquidity":
+            y += 15
+            heading("Spread units")
+            para("A Roll spread of 0.05 represents five cents on a dollar-denominated stock. A Corwin-Schultz value of 0.05 represents 5% of price. The Roll estimate is undefined when successive price changes have positive covariance.")
+            code("demo\nadd rollspread 20\nadd csspread 20\nprint 3")
+        if "fitp" in keys:
+            y += 13
+            line(48,y,"Da, Gurun and Warachka, Frog in the Pan: Continuous Information and Momentum, equation 1.",9.6,regular,teal)
+            pdf.linkURL("https://academicweb.nd.edu/~zda/Frog.pdf#page=7",(48,789-y,505,804-y))
+
+for i,(title,entries) in enumerate(groups.items(),1):
+    start(title,f"B.{i}","Command reference",root="Appendix B. Command reference" if i==1 else None)
+    if i==1:
+        para("At the `quantlab>>` prompt, enter a command or its shortcut. For example, `sl 95` means `add stoploss 95`. Capital letters stand for arguments. Brackets enclose optional arguments. A vertical bar separates alternatives.")
+        for j,category in enumerate(appendix):
+            x = 48+261*(j//4)
+            link(x,y+17*(j%4),f"B.{j+1}   {category}",category,10.3,bold,x+255)
+        y += 78
+        heading("B.1   "+title)
+    line(48,y,"Short",10,bold,muted)
+    line(108,y,"Syntax",10,bold,muted)
+    y += 7
+    # Related forms of the same command stay together.
+    rows = sorted(entries,key=lambda row:row.command.split()[0])
+    descriptions = [simpleSplit(row.description,regular,10.3,455) for row in rows]
+    extra = sum(len(d)-1 for d in descriptions)*12
+    step = min(46,(733-y-extra)/len(rows))
+    assert step >= 33,(page, step)
+    for row,description in zip(rows,descriptions):
+        bar(y)
+        line(48,y+14,row.short,11,heavy,teal)
+        line(108,y+14,row.usage,10.6,heavy)
+        for j,text in enumerate(description):
+            line(108,y+27+j*12,text,10.3)
+        y += step+(len(description)-1)*12
+    bar(y)
+    if i==3:
+        y += 17
+        para("After `add resistance 116 ceiling`, refer to the level as `ceiling`. Reusing the name moves the line.")
+    if i==6:
+        y += 24
+        para("Argument order differs between bootstrap and blockboot. The third argument of bootstrap is the block length. The first argument of blockboot is the block length.")
+    if i==7:
+        y += 24
+        heading("File formats")
+        table([("Chart","HTML, PDF, PNG or JPG. The HTML snapshot contains the interactive chart."),
+               ("Report","HTML, PDF, PNG, JPG or CSV. CSV requires a nonempty detail table."),
+               ("Data","CSV, XLSX, HTML, JSON, JSONL, Markdown or pickle. Parquet and Feather require pyarrow.")])
+
+start(appendix[-1],f"B.{len(appendix)}","Command reference")
+para("Run quantlab from the operating system terminal. The launchers quantlab1 and ql1 are equivalent.")
+code('quantlab [FILE.ql1] [OPTIONS]\nquantlab -b -c "demo; add ema20; print 3"')
+table([
+    ("-b, --batch","Run without opening viewers, then exit. An error returns a nonzero status."),
+    ("-c, --command","Execute a quoted string of commands after the script, if supplied."),
+    ("-e, --example","Run the bundled demonstration before any script or command."),
+    ("-H, --home DIR","Use DIR for settings, scripts, history, reports and the paper account."),
+    ("-h, --help","Print the startup options and exit."),
+    ("-s, --setup","Configure providers and exit. Inside the shell, setup returns to the prompt."),
+])
+heading("Alternative command forms")
+table([
+    ("?  /  quit  /  let", "help  /  exit  /  define"),
+    ("ls  /  req  /  ch", "list  /  request  /  chart"),
+    ("boot  /  perm", "bootstrap  /  permutation"),
+    ("bboot  /  boot block", "blockboot"),
+    ("dashboard", "report"),
+    ("add t SYMBOL", "ticker SYMBOL. The form add ticker SYMBOL is also accepted."),
+    ("tFAKE:FILE", "load FAKE FILE"),
+    ("add indicator SPEC", "indicator SPEC or add i SPEC"),
+    ("i list  /  i current", "indicators  /  show. The forms i active, i show and i added also list active studies."),
+    ("i rm  /  i clear", "remove  /  clear. The forms i remove, i del, i delete and i reset are also accepted."),
+    ("add sl  /  add tp", "add stoploss  /  add target. Other spellings include add stop and add takeprofit."),
+    ("add vp  /  add book", "profile  /  book. The forms add volume profile and add order book are equivalent."),
+])
+
+assert page==len(plan) and y<=750
 pdf.save()
+out.write_bytes(buffer.getvalue())
 print(out,page,"pages")

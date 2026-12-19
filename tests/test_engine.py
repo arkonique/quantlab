@@ -40,6 +40,20 @@ class Portable(unittest.TestCase):
 
 @unittest.skipUnless(engine()=="native","optional native library disabled or unavailable")
 class Native(unittest.TestCase):
+    def test_simulation_paths(self):
+        from quantlab1.research import _paths
+        growth = np.random.default_rng(3).uniform(.8,1.2,(91,124))[:,::2]
+        with patch.dict(os.environ, QUANTLAB1_ENGINE="python"):
+            expected = _paths(growth, 87.21)
+        actual = _engine.paths(growth, 87.21)
+        if actual is None:
+            self.skipTest("Older library without simulation kernel")
+        for a,b in zip(actual,expected):
+            np.testing.assert_array_equal(a,b)
+        for x in (0., -1., np.nan, np.inf):
+            with self.assertRaises(ValueError):
+                _paths(np.array([[1.,x]]), 100)
+
     def test_indicator_parity(self):
         series = demo(320).close
         for prices in (series, series*0+50, series.cummax(), series.cummin(),

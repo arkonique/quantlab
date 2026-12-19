@@ -11,7 +11,7 @@ import pandas as pd
 
 from core.indicators import _engine
 from . import data
-from .depth import profile
+from .depth import profile, profile_args
 from .routing import resolve, sources
 from .research import _validate, execute, orders, Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
 from .studies import batchable, Study, TEMPLATE, RESERVED, Variables, signals
@@ -25,6 +25,9 @@ class Market:
     studies: dict = field(default_factory=dict)
     levels: dict = field(default_factory=dict)
     bins: int = 0
+    placement: str = "vr"
+    profile_options: dict = field(default_factory=dict)
+    poc_options: dict | None = None
     tape: object = None
     book: object = None
     live_levels: int = 0
@@ -45,8 +48,18 @@ class Market:
         frame = self.calculate(bars)
         self.raw, self.frame = bars, frame
 
+    def distribution(self, *, bins=24, source="auto", **options):
+        if source not in ("auto","bars","book","tape"):
+            raise ValueError("Choose source=auto, bars, tape or book")
+        if source=="book" and self.book is None:
+            raise ValueError("Load a book first with book FILE.csv, book auto or book at TIME")
+        if source=="tape" and self.tape is None:
+            raise ValueError("Load trades first with tape FILE.csv, tape auto or tape at TIME")
+        return profile(self.raw, bins, self.tape if source in ("auto","tape") else None,
+                       book=self.book if source=="book" else None, **options)
+
     def volume_profile(self):
-        return profile(self.raw,self.bins,self.tape)
+        return self.distribution(bins=self.bins, **self.profile_options)
 
 
 class Lab:
@@ -138,6 +151,11 @@ class Lab:
 
     def add(self, spec, *args, alias=None, **params):
         m = self.market
+        if spec.lower() in ("vp","volumeprofile","profile","poc"):
+            if alias:
+                raise ValueError("Profiles and POC are chart layers. Omit the field alias")
+            method = self.poc if spec.lower()=="poc" else self.profile
+            return method(**profile_args(args,params))
         study = Study(self.custom,spec,*args,**params)
         if alias:
             study.name = alias.lower()
@@ -166,8 +184,11 @@ class Lab:
         m = self.market
         if name in m.levels:
             del m.levels[name]
-        elif name=="profile":
+        elif name in ("profile","vp","volumeprofile"):
             m.bins = 0
+            m.profile_options = {}
+        elif name=="poc" and m.poc_options is not None:
+            m.poc_options = None
         elif name=="book":
             m.book = None
             m.live_levels = 0
@@ -192,11 +213,30 @@ class Lab:
         from .display import chart
         return chart(self)
 
-    def profile(self, bins=24):
-        vp = profile(self.market.raw,bins,self.market.tape)
-        self.market.bins = bins
+    def profile(self, bins=24, *, low=None, high=None, window=None, panel="vr", source="auto"):
+        if panel not in ("vl","vr"):
+            raise ValueError("Use panel=vl for left or panel=vr for right")
+        m = self.market
+        options = dict(low=low, high=high, window=window, source=source)
+        vp = m.distribution(bins=bins, **options)
+        m.bins, m.placement, m.profile_options = bins, panel, options
         self.changed()
         return vp
+
+    def poc(self, bins=None, *, low=None, high=None, window=None, panel=0, source=None):
+        """Overlay the selected distribution's POC. Never expose the final bin to earlier rules."""
+        if panel != 0:
+            raise ValueError("POC is a price line. Use panel=0")
+        m = self.market
+        options = dict(bins=m.bins, **m.profile_options) if m.bins else {}
+        options.update({k:v for k,v in dict(bins=bins,low=low,high=high,window=window,
+                                            source=source).items() if v is not None})
+        if options.get("source")=="book":
+            raise ValueError("Resting depth has no traded POC. Use source=bars or source=tape")
+        value = m.distribution(**options).attrs["poc"]
+        m.poc_options = options
+        self.changed()
+        return value
 
     def sources(self):
         return sources(self.home)
@@ -380,13 +420,13 @@ class Lab:
         if side=="buy":
             debit = price*qty+fee
             if debit>a["cash"]:
-                raise ValueError("Insufficient paper cash")
+                raise ValueError(f"Insufficient paper cash. Buying {qty} {self.symbol} costs {debit:,.2f} including fees. Available cash is {a['cash']:,.2f}.")
             a["cash"] -= debit
             entry["basis"] += debit
             entry["shares"] += qty
         else:
             if qty>entry["shares"]:
-                raise ValueError("Insufficient paper shares")
+                raise ValueError(f"Cannot sell {qty} {self.symbol}. Your paper account holds {entry['shares']} shares.")
             basis = entry["basis"]*qty/entry["shares"]
             pnl = price*qty-fee-basis
             a["cash"] += price*qty-fee

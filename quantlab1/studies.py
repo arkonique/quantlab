@@ -17,7 +17,8 @@ from core.indicators.trend.rma import RMA
 discover_all()
 
 TEMPLATE = """# Copy to myline.py, edit and run 'add myline 15' in QuantLab.
-# Scripts execute as trusted Python. Return a Series or DataFrame on the same index.
+# Define compute on df.open, df.high, df.low, df.close, df.volume or earlier studies.
+# Return a numeric Series or DataFrame indexed exactly like df. Keep warm-up NaNs.
 PANEL = 0
 
 def compute(df, window=15):
@@ -47,15 +48,29 @@ def zscore(df, window=20):
     return (df["close"]-roll.mean())/roll.std()
 
 
-EXTRA = {"atr":atr, "momentum":momentum, "rv":rv, "priorhigh":breakout, "zscore":zscore}
-ALIASES = {"vwap":"vwa", "bb":"bol", "bollinger":"bol", "mom":"momentum"}
+EXTRA = {
+    "atr": ("volatility", atr, "Average True Range"),
+    "momentum": ("momentum", momentum, "Simple lookback return"),
+    "rv": ("volatility", rv, "Annualized rolling volatility"),
+    "priorhigh": ("price", breakout, "Previous window high"),
+    "zscore": ("statistics", zscore, "Rolling price z-score"),
+}
+for _category, _factory, _name in EXTRA.values():
+    _factory.name = _name
+ALIASES = {"vwap":"vwa", "bb":"bol", "bollinger":"bol", "mom":"momentum",
+           "frog":"fitp", "fip":"fitp", "t3":"tillson", "sar":"psr", "stoch":"sto",
+           "stochrsi":"srsi", "bbands":"bol", "william":"willr", "ad":"adl",
+           "ultosc":"uo", "linearreg":"linreg", "tr":"trange", "cdldoji":"doji",
+           "cdlhammer":"hammer", "cdlengulfing":"engulfing", "cdlharami":"harami"}
 RESERVED = set("open high low close volume o h l c v and or not true false".split())
 
 
-def catalog(folder):
+def catalog(folder=None):
     result = {k: (v.category, v) for k,v in Indicator._registry.items()}
-    result.update({k: ("statistics", v) for k,v in EXTRA.items()})
-    for path in folder.glob("*.py"):
+    result.update({k: (group, factory) for k,(group,factory,_) in EXTRA.items()})
+    if folder is None:
+        return result
+    for path in Path(folder).glob("*.py"):
         name = path.stem.lower()
         if (name.isidentifier() and not name.startswith("_")
                 and name not in result and name not in ALIASES and name not in RESERVED):
@@ -79,7 +94,7 @@ class Study:
         bits = re.split(r"[:,]", spec.lower())
         name = bits.pop(0)
         items = catalog(folder)
-        if name not in items:
+        if name not in items and name not in ALIASES:
             match = re.fullmatch(r"([a-z_]+)(\d+)", name)
             if match:
                 name, period = match.groups()
@@ -97,18 +112,21 @@ class Study:
                 params.append(parse_value(token))
         if category == "custom":
             module = runpy.run_path(str(factory))
+            if not callable(module.get("compute")):
+                raise ValueError(f"{factory.name} must define a function named compute(df, ...)")
             factory = module["compute"]
             self.panel = int(module.get("PANEL",0))
-        elif category == "statistics":
+        elif self.slug in EXTRA:
             self.panel = int(name != "priorhigh")
         else:
             obj = factory(*params, **kwargs)
             if getattr(obj,"displacement",0) < 0:
                 raise ValueError("Negative displacement would use future data")
             self.panel = getattr(obj,"plot_row",0) or 0
+            self.options = getattr(obj,"options",{})
             self.compute = obj.compute
             self.delay = getattr(obj,"right",0) if self.slug == "phl" else 0
-        if category in ("custom","statistics"):
+        if category=="custom" or self.slug in EXTRA:
             self.compute = lambda df: factory(df.copy(), *params, **kwargs)
             self.delay = 0
         first = next(iter(inspect.signature(factory).parameters), "")
@@ -126,7 +144,8 @@ class Study:
                        [self.name+"_"+re.sub(r"\W+","_",str(c).lower()) for c in out])
         if not out.columns.is_unique:
             raise ValueError("Duplicate indicator column")
-        return out.astype(float).replace([np.inf,-np.inf], np.nan)
+        out = out.astype(float)
+        return out.replace([np.inf,-np.inf], np.nan) if np.isinf(out.to_numpy()).any() else out
 
 
 OPS = {ast.Add:operator.add, ast.Sub:operator.sub, ast.Mult:operator.mul, ast.Div:operator.truediv,
@@ -142,24 +161,25 @@ def _parse(expr):
     return ast.parse(expr, mode="eval").body
 
 
+SHORT_FIELDS = {k[0]:k for k in ("open","high","low","close","volume")}
+
+
 def expression(expr, frame, levels, aliases=None, variables=None, stack=()):
     """Interpret only named series, constants, comparisons and arithmetic."""
-    env = {}
-    if frame is not None:
-        env.update({k: frame[k] for k in frame})
-        env.update({k[0]:frame[k] for k in ("open","high","low","close","volume")})
-    env.update(true=True,false=False,null=None,none=None)
-    env.update(levels)
-    for k,v in (aliases or {}).items():
-        if k not in env:
-            env[k] = env[v]
+    env = {**dict(true=True,false=False,null=None,none=None), **levels}
     def visit(node):
         if isinstance(node, ast.Name):
             if variables and node.id in variables:
                 return variables.resolve(node.id,frame,levels,aliases,stack)
-            if node.id not in env:
-                raise ValueError(f"Unknown field {node.id}. Use show to see names")
-            return env[node.id]
+            if node.id in env:
+                return env[node.id]
+            if frame is not None:
+                key = SHORT_FIELDS.get(node.id,node.id)
+                if key not in frame and aliases:
+                    key = aliases.get(key,key)
+                if key in frame:
+                    return frame[key]
+            raise ValueError(f"Unknown field {node.id}. Use show to see names")
         if isinstance(node,ast.List):
             return vector([visit(v) for v in node.elts])
         if isinstance(node, ast.Constant) and type(node.value) in (int,float):
@@ -260,17 +280,30 @@ def signals(rules, frame, levels, aliases, variables=None):
     for side in ("buy","sell"):
         if not rules.get(side):
             raise ValueError(f"Add a {side} rule")
-        items = (condition(e,frame,levels,aliases,variables) for e in rules[side])
-        result[side] = next(items)
-        for item in items:
-            result[side] = result[side] | item
+        for index,expr in enumerate(rules[side]):
+            try:
+                item = condition(expr,frame,levels,aliases,variables)
+                result[side] = item if index==0 else result[side] | item
+            except Exception as exc:
+                exc.rule_location = (side,index)
+                raise
     return result if isinstance(frame,dict) else pd.DataFrame(result)
+
+
+# Single-output calculations that operate independently on columns of a price matrix.
+BATCH_STUDIES = frozenset("""
+sma ema rsi dema tema momentum rv priorhigh zscore fitp formation roc change willr
+cmo er apo tsi trix ao ac dpo bop imi psy demarker disparity obv rvol vwma rvwap
+force eom pvt nvi pvi vroc updown volz bwfi adv amihud medianprice typprice wclprice
+avgprice clv priorlow midprice gap highdist lowdist nr breakout trima zlema tillson
+signosc vhf adr bbw percentb chaikinvol mass hv gk rsvol wvf logret drawdown ulcer
+downside sharpe sortino gainpain omega hvar tailratio trange chop expansion uo
+""".split())
 
 
 def batchable(studies, rules, variables):
     """Only independent series calculations can share a two-dimensional price matrix."""
-    supported = {"sma","ema","rsi","dema","tema","momentum","rv","priorhigh","zscore"}
-    if any(s.slug not in supported for s in studies):
+    if any(s.slug not in BATCH_STUDIES for s in studies):
         return False
     expressions = [e for side in rules.values() for e in side]
     expressions.extend(v for v in variables.values() if isinstance(v,Formula))

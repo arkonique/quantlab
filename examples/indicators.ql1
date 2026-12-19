@@ -1,0 +1,14 @@
+# Run with quantlab examples/indicators.ql1
+demo 320 42
+il groups
+a formation 63 skip=0
+a fitp 63 skip=0
+a adx14
+a profile 90 115 25 panel=vl
+a poc
+s gradual
+  b formation63 > 0 and fitp63 < -0.10
+  x formation63 <= 0 or fitp63 > 0
+e
+bt gradual
+cu

@@ -1,33 +1,14 @@
-from ..base import Indicator, IndicatorType
+from .._study import PriceTrend
 import pandas as pd
 import numpy as np
 
 
-class MAMA(Indicator):
-    """
-    MESA Adaptive Moving Average (MAMA) — John Ehlers, with companion FAMA.
-
-    Outputs:
-        - MAMA: fast, adaptive MA
-        - FAMA: following/confirming MA (slower than MAMA)
-
-    Parameters:
-        fastlimit (float): upper bound on adaptivity (typ. 0.5)
-        slowlimit (float): lower bound on adaptivity (typ. 0.05)
-        column (str): input price column (e.g., 'close')
-        min_periods (int|None): minimum bars before emitting values (default ~ 10)
-
-    Notes:
-        - Implements Ehlers' Hilbert-transform method to estimate the dominant cycle
-          and adapt the smoothing coefficient each bar.
-        - Returns a DataFrame with columns ["MAMA(n/a)", "FAMA(n/a)"] aligned to df.index.
-        - For plotting systems that expect a Series, select one column (e.g., df["MAMA(...)"]).
-    """
-    category = "trend"
-    slug = "mama"           # 4-char slug, as requested
+class MAMA(PriceTrend):
+    """John Ehlers' MESA adaptive average and its slower companion FAMA.
+    The change in Hilbert phase sets the smoothing rate between slowlimit
+    and fastlimit. FAMA follows MAMA at half that rate."""
+    slug = "mama"
     name = "MESA Adaptive Moving Average"
-    indicator_type = IndicatorType.LINE  # plotted as lines
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -42,9 +23,6 @@ class MAMA(Indicator):
         self.slowlimit = float(slowlimit)
         self.column = column
         self.min_periods = int(min_periods) if min_periods is not None else None
-
-    def required_columns(self):
-        return [self.column]
 
     def compute(self, df: pd.DataFrame) -> pd.DataFrame:
         price = df[self.column].astype(float).to_numpy()

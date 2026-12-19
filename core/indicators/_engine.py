@@ -30,6 +30,9 @@ def _load():
         lib.ql_ema.restype = lib.ql_rsi.restype = None
         lib.ql_scores.argtypes = [matrix,matrix,signal,signal,size,size,number,number,number,number,vector]
         lib.ql_scores.restype = ct.c_int
+        if hasattr(lib, "ql_paths"):
+            lib.ql_paths.argtypes = [matrix,size,size,number,matrix,vector]
+            lib.ql_paths.restype = ct.c_int
         # Compilers building pandas can fuse either product in an EWM update.
         # Match the installed implementation once, before testing trading rules.
         sample = np.random.default_rng(0).uniform(1.,200.,(1,128))
@@ -76,6 +79,19 @@ def moving(series, window, *, rsi=False):
     if raw.ndim == 1:
         return pd.Series(out[0],index=series.index)
     return pd.DataFrame(out.T,index=series.index,columns=series.columns)
+
+
+def paths(growth, start):
+    lib = _library()
+    if (not hasattr(lib, "ql_paths") or growth.dtype != np.float64 or growth.ndim != 2
+            or min(growth.shape) < 1 or max(growth.shape) >= 2**31):
+        return None
+    n, steps = growth.shape
+    values = np.empty((n, steps+1))
+    worst = np.empty(n)
+    if not lib.ql_paths(np.require(growth, requirements=["C","A"]), n, steps, start, values, worst):
+        raise ValueError("Simulation overflow. Reduce inputs.")
+    return values, worst
 
 
 def returns(opening, close, buy, sell, cash, fee, rate, qty):

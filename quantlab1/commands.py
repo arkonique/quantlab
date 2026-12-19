@@ -1,103 +1,161 @@
-"""One reference for shell help, completion and the PDF manual."""
+"""Shell dispatch, completion, help and the printed command appendix share these rows."""
+from itertools import takewhile
+from textwrap import fill, indent
+from typing import NamedTuple
+
+
+class Entry(NamedTuple):
+    short: str
+    usage: str
+    description: str
+
+    @property
+    def command(self):
+        # Arguments are uppercase. A shortcut replaces all the leading literal words.
+        return " ".join(takewhile(str.islower, self.usage.split()))
+
+
 GROUPS = {
-"Getting around": [
-("help [TOPIC] | h | ?", "Show this reference, a command or an indicator signature."),
-("manual", "Open the bundled PDF in your default viewer."),
-("setup", "Set provider priority, IBKR socket, Databento limits and keyring credentials."),
-("paths", "Show calculation engine, state, custom scripts, reports and manual locations."),
-("run FILE.ql1", "Run a file in this session. Paths inside it follow the script directory."),
-("exit | quit | q", "Close the shell. Ctrl+C interrupts a running watch or command.")],
-"Variables": [
-("define NAME = VALUE | let", "Numbers, quoted strings, true, false, null, tuples, dictionaries, lists and numeric vectors."),
-("vars [NAME]", "Inspect values and types. Series show their last five observations."),
-("undef NAME", "Remove a session variable. Use bare names in rules and $name in arguments.")],
-"Market data": [
-("ticker SYMBOL[:INTERVAL[:COUNT]] | t", "Fetch and select bars. Examples include tAAPL and t MSFT:5m:300."),
-("tSYMBOL:START:END[:INTERVAL]", "ISO dates. Provider date boundaries and limits apply. Default interval 1d."),
-("add ticker SYMBOL | add t SYMBOL", "Same as ticker. The session retains previous symbols."),
-("load SYMBOL FILE | tFAKE:FILE", "Read CSV or XLSX with date, open, high, low, close and optional volume."),
-("demo [BARS] [SEED]", "Generate deterministic synthetic OHLCV. Defaults to 320 bars and seed 42."),
-("use SYMBOL | u", "Switch to a loaded series without a data request."),
-("list | ls", "List loaded symbols, sources and sample lengths."),
-("refresh | r", "Reload bars, studies and active live depth or trades. File and historical depth stay pinned."),
-("watch [SECONDS] [RULE] [QTY]", "Poll every 30 seconds by default. Optional paper step per new bar. Ctrl+C stops."),
-("sources", "Show search order, data types and settings. For IBKR then Databento enter 5,6 in setup."),
-("request | req", "Show provider, feed, source and last bar without credentials."),
-("periods N", "Set bars per year for stats, risk, Monte Carlo and backtest. Default 252.")],
-"Studies and levels": [
-("add NAME [ARGS] [as FIELD] | a", "Examples include add ema20, a sma 10 as fast and add macd 12 26 9."),
-("indicator SPEC | i | add indicator SPEC", "Legacy forms include i ema:20 and i bol:20,mult=2.5. Use key=value for named inputs."),
-("indicators [CATEGORY] | il | i list", "List built-in and custom indicators. Use help NAME for parameters."),
-("show | i current | i active | i show | i added", "Show study names, output fields and named levels."),
-("remove NAME | rm | i remove | i rm", "Remove a level, profile, book, study or 1-based number. Use i rm SLUG --all for all matches."),
-("clear | i clear | i reset", "Clear the active ticker's indicators. Levels stay in place."),
-("add support PRICE [NAME]", "Add a reference line. Name additional supports to keep them separately."),
-("add resistance PRICE [NAME]", "Use resistance, or its custom name, in a rule."),
-("add entry PRICE | add target PRICE", "Mark entry or profit target. Aliases include takeprofit and tp."),
-("add stoploss PRICE | add sl PRICE", "Set a level. Use sell if close < stoploss for a close-based exit."),
-("add level NAME PRICE", "Define any distinct identifier as a horizontal line and rule input."),
-("print [N] | p", "Last N rows with indicator columns. Default 5. Shortcut p5.")],
-"Liquidity and execution": [
-("add profile [BINS] | profile | add vp", "Volume by price with POC. Default 24 bins. Uses trade tape if loaded."),
-("tape [at TIMESTAMP]", "Get recent classified trades or up to a minute of Nasdaq history. Use UTC ISO dates."),
-("tape FILE | tape clear", "Load aggressor trades (price,size,side). Show signed volume delta or detach tape."),
-("book [auto] [N] | add book", "Find live depth for this ticker. Use auto to replace a file or historical snapshot."),
-("book at TIMESTAMP [N]", "First Nasdaq MBP-10 event within one minute. Example book at 2025-01-06T15:00:00Z."),
-("book FILE [N] | add book FILE", "Load bid/ask depth CSV. Show top N per side and imbalance. Default 5."),
-("book coinbase PRODUCT [N]", "Fetch a public crypto Level 2 snapshot for the matching symbol, e.g. BTC-USD."),
-("quote [at TIMESTAMP]", "Get bid and ask from a compatible provider or a historical Nasdaq top quote."),
-("sweep buy|sell QTY", "Walk the loaded snapshot. Show VWAP, levels, impact and unfilled size."),
-],
-"Costs and risk": [
-("costs [FEE SLIP SPREAD [COMMISSION]]", "Flat fee per order, slippage bps per side, full spread bps, commission bps per side."),
-("risk CASH BUDGET ENTRY STOP TARGET", "Long sizing, cash limit, reward/risk and round-trip expenses. Budget is in currency."),
-("risk vol DOLLAR_SD ANNUAL_VOL", "Position value for a dollar volatility target. Use decimal volatility."),
-("risk stress QTY PRICE GAP", "Long gap scenario including costs. Example risk stress 10 56 -0.12."),
-("stats [SYMBOL] [WEIGHT] [LAG]", "Return moments, lower tail and autocorrelation. Second ticker adds covariance and portfolio risk."),
-("returns [N]", "Display recent simple and log returns. Default 10.")],
-"Strategies and paper orders": [
-("start strategy NAME | strategy NAME", "Begin defining a named long-only rule set on the current columns."),
-("buy if EXPR", "Add an entry condition. Repeated buy lines combine with OR."),
-("sell if EXPR", "Add an exit condition. Exits take priority on simultaneous signals."),
-("end strategy [NAME] | end", "Validate both sides and store in this session. Put definitions in a .ql1 file to reuse."),
-("cancel", "Discard an unfinished rule definition."),
-("strategies", "List completed rules."),
-("signals NAME [N]", "Last N close decisions, including the latest potentially forming bar."),
-("paper | paper status", "Show local cash, holdings, basis and last available marks. Initial cash 10000."),
-("paper buy|sell QTY [PRICE]", "Simulated fill on active symbol at supplied price or last close. Uses costs."),
-("paper step NAME [QTY]", "Use previous bar's decision at newest open once. Default buy 1. Sell closes holding."),
-("paper history [N]", "Most recent simulated transactions, including fees and realized P&L."),
-("paper reset CASH confirm", "Replace this local account and its history with an empty one.")],
-"Research and reports": [
-("backtest NAME [CASH] [QTY] | bt", "Default capital 10000. Buy affordable whole shares up to optional cap. Exit on sell."),
-("montecarlo MEAN VOL [PATHS STEPS START SEED] | mc", "Annual decimal drift and volatility. Defaults 1000 paths, 252 steps, start 100, seed 42."),
-("mc log MEAN SD [PATHS STEPS START SEED]", "Use per-bar log-return inputs as on slide 91. Example mc log 0.00025 0.012."),
-("bootstrap [PATHS STEPS BLOCK SEED] | boot", "Resample simple returns. Defaults 1000 paths, sample length, block 1 and seed 42."),
-("blockboot [BLOCK PATHS STEPS SEED] [METHOD] | bboot | boot block", "Resample consecutive returns. Defaults to 5 bars, 1000 paths, sample length, seed 42 and moving blocks. Use circular to wrap."),
-("permutation NAME [RUNS SEED CASH QTY] | perm", "Rebuild bars and rerun rules. Defaults 200 shuffles, seed 42 and cash 10000."),
-("walk TRAIN TEST NAME [NAME ...]", "Rank rules on trailing training bars, then test the winner on each following window."),
-("report [FILE] | dashboard", "Open last dashboard or save as HTML, PDF, PNG, JPG or detail CSV."),
-("chart [FILE] | ch | chart --out FILE", "Open a linked chart or save a snapshot. chart ascii and chart unicode draw once."),
-("ascii | unicode | browser", "Select text rendering with automatic redraw, or return to browser output."),
-("output --chart FILE | o --chart FILE | oc FILE", "Export a chart snapshot. The default interactive format is HTML."),
-("output --dataframe FILE | o --dataframe FILE | od FILE", "CSV, XLSX, HTML, JSON, JSONL, Markdown or pickle. Parquet and Feather need pyarrow.")],
+    "Shell and variables": [
+        Entry("h", "help [TOPIC]", "List commands. Use help TOPIC for a command or shortcut and help i CODE for a study."),
+        Entry("n", "manual", "Open the PDF manual. In batch mode, print its location."),
+        Entry("su", "setup", "Select providers, set their priority and enter credentials."),
+        Entry("pa", "paths", "List the data directories, manual location and active calculation engine."),
+        Entry("j", "run FILE.ql1", "Execute a file in the current session. Resolve relative paths from the file's directory."),
+        Entry("q", "exit", "End the session. Unsaved definitions and loaded data are discarded."),
+        Entry("d", "define NAME = VALUE", "Bind a name to a value or a formula evaluated against the active symbol."),
+        Entry("v", "vars [NAME]", "Display one variable or all variables. Series display the last five values."),
+        Entry("ud", "undef NAME", "Delete a variable."),
+    ],
+    "Prices and returns": [
+        Entry("m", "demo [BARS] [SEED]", "Generate BARS simulated daily observations for DEMO. Defaults to 320 bars and seed 42."),
+        Entry("f", "load SYMBOL FILE", "Read a CSV or XLSX file and make SYMBOL active."),
+        Entry("t", "ticker SYMBOL[:INTERVAL[:COUNT]]", "Fetch a symbol and make it active. Defaults to 250 daily bars."),
+        Entry("t", "ticker SYMBOL:START:END[:INTERVAL]", "Fetch bars between ISO dates, e.g. t AAPL:2025-01-02:2025-02-01:1d."),
+        Entry("l", "list", "List loaded symbols, bar counts and sources. An asterisk marks the active symbol."),
+        Entry("u", "use SYMBOL", "Select a loaded symbol and restore its chart."),
+        Entry("so", "sources", "List providers in search order and the data each can supply."),
+        Entry("rq", "request", "Show source settings and the source and timestamp of the latest bar."),
+        Entry("r", "refresh", "Reload the active symbol, recalculate studies and redraw linked charts."),
+        Entry("w", "watch [SECONDS] [RULE] [QTY]", "Refresh every SECONDS (default 30). With RULE, run a paper step after each refresh. Ctrl+C stops polling."),
+        Entry("p", "print [N]", "Print the last N bars and their indicator values. The default is 5."),
+        Entry("rt", "returns [N]", "Print simple and log returns for the last N intervals. The default is 10."),
+        Entry("pe", "periods N", "Set bars per year for statistics, backtests and simulations. The default is 252."),
+        Entry("z", "stats [SYMBOL] [WEIGHT] [LAG]", "Compute return statistics. With a second symbol, use matching timestamps. WEIGHT applies to the active symbol (default 0.5). LAG defaults to 1."),
+    ],
+    "Indicators and price levels": [
+        Entry("il", "indicators [SEARCH]", "List studies by category, code or name. Use il groups for counts."),
+        Entry("a", "add NAME [ARGS] [as FIELD]", "Calculate a study on the active symbol. FIELD overrides its generated name."),
+        Entry("i", "indicator SPEC", "Add a study with comma-separated arguments, e.g. i bol:20,mult=2.5."),
+        Entry("sh", "show", "List active studies, output columns, profile settings and price levels."),
+        Entry("rm", "remove NAME [--all]", "Remove a study by name or number, a level, a chart layer or the book. Use --all with a study code to remove every instance."),
+        Entry("cl", "clear", "Remove all studies, the profile and POC. Retain price levels."),
+        Entry("sp", "add support PRICE [NAME]", "Draw support at PRICE. The default name is support."),
+        Entry("rs", "add resistance PRICE [NAME]", "Draw resistance at PRICE. The default name is resistance."),
+        Entry("en", "add entry PRICE [NAME]", "Mark an entry price. This command places no order."),
+        Entry("gt", "add target PRICE [NAME]", "Mark a target price. The default name is target."),
+        Entry("sl", "add stoploss PRICE [NAME]", "Mark a stop price. A strategy must refer to the level explicitly to act on it."),
+        Entry("lv", "add level NAME PRICE", "Create a horizontal line or change the price of an existing named line."),
+    ],
+    "Quotes, depth and trades": [
+        Entry("qt", "quote", "Request the current best bid and ask."),
+        Entry("qa", "quote at TIME", "Return the first quote in the minute beginning at TIME."),
+        Entry("k", "book [N]", "Display up to N levels per side (default 5). Reuse a pinned snapshot if present."),
+        Entry("k", "book FILE [N]", "Load a CSV with side, price and size columns. SIDE values are bid and ask."),
+        Entry("ka", "book auto [N]", "Replace the current book with a fresh snapshot from the configured sources."),
+        Entry("kh", "book at TIME [N]", "Load the first available Nasdaq depth update in the minute beginning at TIME."),
+        Entry("kc", "book coinbase PRODUCT [N]", "Request Coinbase depth for the active product, e.g. BTC-USD."),
+        Entry("y", "tape [FILE]", "Load a trade CSV or request recent trades. Report buy volume less sell volume."),
+        Entry("ya", "tape auto", "Replace the loaded tape with a fresh trade sample."),
+        Entry("yh", "tape at TIME", "Load up to one minute of trades beginning at TIME."),
+        Entry("yc", "tape clear", "Detach the tape. Automatic volume profiles revert to bars."),
+        Entry("sw", "sweep SIDE QTY", "Estimate fills and unfilled quantity against the book. SIDE is buy or sell."),
+        Entry("sb", "sweep buy QTY", "Estimate a purchase, starting at the lowest ask."),
+        Entry("se", "sweep sell QTY", "Estimate a sale, starting at the highest bid."),
+        Entry("vp", "profile [LOW HIGH] [BINS] [panel=vl|vr]", "Plot volume at price. Defaults to 24 rows on the right. Use vl for the left."),
+        Entry("pc", "poc [LOW HIGH] [BINS]", "Draw the point of control. With no arguments, copy the current profile settings."),
+    ],
+    "Strategies and paper trading": [
+        Entry("s", "strategy NAME", "Begin a long-only strategy definition."),
+        Entry("ss", "start strategy NAME", "Equivalent to strategy NAME."),
+        Entry("b", "buy if EXPR", "Add an entry condition. Any true entry condition produces a buy signal."),
+        Entry("x", "sell if EXPR", "Add an exit condition. A sell signal takes precedence when both sides are true."),
+        Entry("e", "end [NAME]", "Validate the rules and save the strategy in this session."),
+        Entry("cx", "cancel", "Discard the unfinished strategy definition."),
+        Entry("sr", "strategies", "List saved strategies and their conditions."),
+        Entry("g", "signals NAME [N]", "Display buy and sell signals for the last N bars (default 5)."),
+        Entry("pp", "paper", "Show simulated cash, positions, cost basis and unrealized profit or loss."),
+        Entry("ps", "paper status", "Equivalent to paper."),
+        Entry("pb", "paper buy QTY [PRICE]", "Buy whole shares at PRICE or the latest close, including configured costs."),
+        Entry("px", "paper sell QTY [PRICE]", "Sell held shares at PRICE or the latest close, deducting configured costs."),
+        Entry("pn", "paper step NAME [QTY]", "Apply the preceding signal once at the latest open. Buy QTY shares (default 1) or sell the position."),
+        Entry("ph", "paper history [N]", "List the last N simulated fills (default 10), including costs and realized results."),
+        Entry("pr", "paper reset CASH confirm", "Delete positions and trade history and set the account balance to CASH."),
+    ],
+    "Costs, risk and testing": [
+        Entry("co", "costs [FEE SLIP SPREAD [COMMISSION]]", "Show or set the fixed fee per order, slippage, full spread and optional commission. Rates are in basis points."),
+        Entry("ri", "risk CASH BUDGET ENTRY STOP TARGET", "Calculate the largest whole-share purchase within CASH and the planned loss BUDGET."),
+        Entry("vo", "risk vol DOLLAR_SD ANNUAL_VOL", "Divide a dollar volatility target by annual volatility expressed as a fraction."),
+        Entry("st", "risk stress QTY PRICE GAP", "Estimate the result of a price gap including both fills. GAP is a fractional change."),
+        Entry("bt", "backtest NAME [CASH] [QTY]", "Simulate next-open fills. CASH defaults to 10,000. QTY limits shares per purchase."),
+        Entry("mc", "montecarlo MEAN VOL [PATHS STEPS START SEED]", "Generate price paths from annual drift and volatility, both expressed as fractions."),
+        Entry("ml", "montecarlo log MEAN SD [PATHS STEPS START SEED]", "Generate paths from the mean and standard deviation of one bar's log return."),
+        Entry("bs", "bootstrap [PATHS STEPS BLOCK SEED]", "Draw returns with replacement. BLOCK defaults to 1. Longer blocks wrap at the end."),
+        Entry("bl", "blockboot [BLOCK PATHS STEPS SEED] [METHOD]", "Resample consecutive returns. BLOCK defaults to 5. METHOD is moving (default) or circular."),
+        Entry("pm", "permutation NAME [RUNS SEED CASH QTY]", "Shuffle returns and retest the rule. Defaults to 200 runs, seed 42 and 10,000 cash."),
+        Entry("wf", "walk TRAIN TEST NAME [NAME ...]", "Rank strategies on each training window and test the winner on the next TEST bars."),
+    ],
+    "Charts and files": [
+        Entry("c", "chart [FILE]", "Open a linked chart or save a snapshot to FILE. In text mode, redraw the chart."),
+        Entry("ca", "chart ascii", "Render one chart using ASCII characters."),
+        Entry("cu", "chart unicode", "Render one chart using Unicode characters."),
+        Entry("as", "ascii", "Select ASCII output for charts and reports. Charts redraw when data changes."),
+        Entry("un", "unicode", "Select Unicode output for charts and reports. Charts redraw when data changes."),
+        Entry("br", "browser", "Return to browser output. Run chart to open a linked view."),
+        Entry("rp", "report [FILE]", "Open the latest report or write HTML, PDF, PNG, JPG or CSV. In batch mode, omit FILE to print the report path."),
+        Entry("o", "output OPTION FILE", "Export a chart (--chart) or data table (--dataframe)."),
+        Entry("oc", "output --chart FILE", "Write an HTML, PDF, PNG or JPG snapshot. Also accepts chart --out FILE."),
+        Entry("od", "output --dataframe FILE", "Export bars and indicator columns. The filename extension selects the format."),
+    ],
 }
-ALIASES = {"let":"define","h":"help","?":"help","quit":"exit","q":"exit","t":"ticker","u":"use","ls":"list",
-           "r":"refresh","req":"request","a":"add","i":"indicator","il":"indicators","rm":"remove",
-           "p":"print","bt":"backtest","mc":"montecarlo","boot":"bootstrap","bboot":"blockboot","perm":"permutation",
-           "dashboard":"report","ch":"chart","o":"output"}
-COMMANDS = sorted({s.split()[0] for rows in GROUPS.values() for s,_ in rows} | set(ALIASES) | {"oc","od"})
+
+# Keep earlier spellings usable in scripts and help lookups.
+LEGACY = {"let":"define", "?":"help", "quit":"exit", "ls":"list", "req":"request",
+          "boot":"bootstrap", "bboot":"blockboot", "perm":"permutation", "dashboard":"report",
+          "ch":"chart"}
+SHORTCUTS = {}
+for rows in GROUPS.values():
+    for entry in rows:
+        if SHORTCUTS.setdefault(entry.short, entry.command) != entry.command:
+            raise ValueError(f"Duplicate shortcut {entry.short}")
+
+ALIASES = {**LEGACY, **SHORTCUTS}
+COMMANDS = sorted({cmd.split()[0] for cmd in ALIASES.values()} | set(ALIASES))
+
+
+def expand(word, args):
+    """Expand only the command position, leaving names, expressions and paths alone."""
+    cmd, *prefix = ALIASES.get(word, word).split()
+    if prefix == ["if"] and args and args[0].lower() == "if":
+        prefix = []
+    return cmd, prefix + args
 
 
 def reference(topic=""):
-    topic = ALIASES.get(topic,topic)
+    words = topic.lower().split()
+    topic = " ".join([ALIASES.get(words[0], words[0]), *words[1:]]) if words else ""
     lines = []
-    for group,rows in GROUPS.items():
-        matches = [(s,d) for s,d in rows if not topic or topic in s.split() or any(ALIASES.get(t)==topic for t in s.split())]
+    for group, rows in GROUPS.items():
+        matches = [row for row in rows if not topic or row.command == topic
+                   or row.command.startswith(topic+" ")]
         if matches:
             lines.append("\n  "+group.upper())
-            for syntax,desc in matches:
-                lines.extend(["  "+syntax,"      "+desc])
+            for short, usage, desc in matches:
+                lines.extend([f"  {short:<3} {usage}", indent(fill(desc, width=72), "      ")])
+    if not topic:
+        lines.insert(0, "  SHORTCUTS   Use the letters on the left in place of command words.\n              For example, sl 95 means add stoploss 95. Use h sl for help.")
+        other = ", ".join(f"{alias} = {cmd}" for alias,cmd in LEGACY.items())
+        lines.append(indent(fill("Other spellings   "+other, width=76), "  "))
     if not topic or topic=="paste":
         lines.append("\n  Paste multiple lines and press Enter. The first error stops the block.")
     return "\n".join(lines)

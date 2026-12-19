@@ -1,21 +1,14 @@
-from ..base import Indicator, IndicatorType
+from .._study import PriceTrend
 import pandas as pd
 import numpy as np
 from typing import Literal
 
 
-class RMA(Indicator):
-    """
-    Wilder's Moving Average (RMA), also known as Wilder's Smoothing.
-
-    Equivalent to an EMA with alpha = 1/n and adjust=False, but by default
-    seeds with the SMA over the first n points (Wilder's original convention).
-    """
-    category = "trend"
+class RMA(PriceTrend):
+    """Wilder smoothing with alpha = 1/window. Seed with the first
+    window's mean (sma) or the first observation (first)."""
     slug = "rma"
     name = "Wilder's Moving Average"
-    indicator_type = IndicatorType.LINE  # plotted as a line
-    plot_row = 0  # typically plotted on price chart
 
     def __init__(
         self,
@@ -23,18 +16,8 @@ class RMA(Indicator):
         column: str = "close",
         seed: Literal["sma", "first"] = "sma",
     ):
-        """
-        Args:
-            window (int): lookback period n.
-            column (str): which column to compute on (e.g., 'close' or 'gain').
-            seed (str): 'sma' uses SMA(n) as the initial value; 'first' uses x0.
-        """
-        self.window = int(window)
-        self.column = column
+        super().__init__(window, column)
         self.seed = seed
-
-    def required_columns(self):
-        return [self.column]
 
     def _rma_sma_seed(self, s: pd.Series, n: int) -> pd.Series:
         """RMA with SMA(n) seed at index n-1, then recursive Wilder updates."""

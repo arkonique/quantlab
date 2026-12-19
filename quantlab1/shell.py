@@ -13,10 +13,11 @@ import webbrowser
 import numpy as np
 import pandas as pd
 
-from . import data
+from . import data, console
+from .arguments import check, Problem
 from core.indicators._engine import engine
-from .commands import ALIASES, COMMANDS, reference
-from .depth import Book, profile, trades
+from .commands import ALIASES, COMMANDS, expand, reference
+from .depth import Book, trades
 from .display import LiveChart, chart, fmt, terminal
 from .lab import Lab
 from .routing import CAPABILITIES
@@ -40,20 +41,28 @@ def lines(line):
         if ch in "'\"":
             quote = ch
         elif ch in ";#":
-            part = line[start:i].strip()
-            match = re.fullmatch(r"(?:define|let)\s+(\w+)\s*=\s*(.+)",part,re.I)
-            if match:
-                yield ["define",*match.groups()]
-            elif part:
-                lexer = shlex.shlex(part,posix=True)
-                lexer.whitespace_split = True
-                lexer.escape = ""
-                yield list(lexer)
+            raw = line[start:i]
+            part = raw.strip()
+            if part:
+                yield start+len(raw)-len(raw.lstrip()),part
             if ch=="#":
                 return
             start = i+1
     if quote:
-        raise ValueError("Unclosed quote")
+        yield start,line[start:]
+
+
+def tokenize(part):
+    match = re.fullmatch(r"(\w+)\s+(\w+)\s*=\s*(.+)",part)
+    if match and ALIASES.get(match[1].lower(), match[1].lower()) == "define":
+        return ["define",match[2],match[3]]
+    lexer = shlex.shlex(part,posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    try:
+        return list(lexer)
+    except ValueError as exc:
+        raise Problem("Unclosed quote","Close the argument with the same quote character.",part[max(part.rfind('"'),part.rfind("'")):]) from exc
 
 
 def pairs(mapping):
@@ -63,7 +72,7 @@ def pairs(mapping):
 def positive(value):
     n = int(value)
     if n<1:
-        raise ValueError("Use a positive number")
+        raise Problem(f"Expected a positive whole number, got {value}", "Enter 1 or more.",value)
     return n
 
 
@@ -94,7 +103,7 @@ class Shell:
         if self.live:
             self.live.update(lab)
         if self.view!="browser":
-            print(terminal(chart(lab),self.view=="ascii"))
+            print(terminal(chart(lab),self.view=="ascii",color=console.colors()))
 
     def run(self,path):
         path = path.resolve()
@@ -103,44 +112,49 @@ class Shell:
         self.files.append(path)
         before = self.draft
         try:
-            self.execute(path.read_text(encoding="utf-8-sig"),source=path.name)
+            text = path.read_text(encoding="utf-8-sig")
+            self.execute(text,source=path.name)
             if not self.done and self.draft is not None and before is None:
-                raise ValueError(f"{path.name} | Missing end strategy")
+                from .diagnostics import diagnose
+                issue = Problem(f"Unfinished strategy '{self.draft['name']}'","Add 'end' after the last rule or use 'cancel' to discard it.")
+                raise diagnose(issue,self.lab,(path.name,len(text.splitlines())+1,"",0,"","end",[]))
         finally:
             self.files.pop()
 
     def execute(self,text,*,source=None):
         """Run one prompt submission, including bracketed pastes, in order."""
-        batch = text.splitlines()
-        for number,line in enumerate(batch,1):
+        for number,line in enumerate(text.splitlines(),1):
             if self.done:
                 break
-            try:
-                self._execute_line(line)
-            except Exception as e:
-                if source is None and len(batch)==1:
-                    raise
-                raise ValueError(f"{source or 'input'}:{number} | {e}") from e
-
-    def _execute_line(self,line):
-        for words in lines(line):
-            if self.done:
-                break
-            cmd = words[0].lower()
-            args = words[1:]
-            if re.fullmatch(r"p[0-9]+",cmd):
-                args.insert(0,cmd[1:])
-                cmd = "print"
-            if cmd not in COMMANDS and words[0].startswith("t") and len(cmd)>1:
-                args.insert(0,words[0][1:])
-                cmd = "ticker"
-            cmd = ALIASES.get(cmd,cmd)
-            try:
-                if cmd not in ("define","vars","undef"):
-                    args = [re.sub(r"\$([A-Za-z_]\w*)",self.substitute,arg) for arg in args]
-                self.dispatch(cmd,args)
-            except (IndexError,TypeError) as e:
-                raise ValueError(f"Check arguments to {cmd}. {e}\n{reference(cmd)}") from e
+            for start,part in lines(line):
+                if self.done:
+                    break
+                cmd,args = "",[]
+                try:
+                    words = tokenize(part)
+                    cmd = words[0].lower()
+                    args = words[1:]
+                    if re.fullmatch(r"p[0-9]+",cmd):
+                        args.insert(0,cmd[1:])
+                        cmd = "print"
+                    if cmd not in COMMANDS and words[0].startswith("t") and len(cmd)>1:
+                        args.insert(0,words[0][1:])
+                        cmd = "ticker"
+                    cmd, args = expand(cmd,args)
+                    if cmd not in ("define","vars","undef") and "$" in part:
+                        args = [re.sub(r"\$([A-Za-z_]\w*)",self.substitute,arg) for arg in args]
+                    self.dispatch(cmd,args)
+                    if self.draft and cmd in ("buy","sell"):
+                        self.rule_sources[cmd].append((source or "input",number,line,start,part,cmd,args))
+                except Exception as exc:
+                    from .diagnostics import Diagnostic, diagnose
+                    if isinstance(exc,Diagnostic):
+                        raise
+                    location = (source or "input",number,line,start,part,cmd,args)
+                    if cmd=="end" and hasattr(exc,"rule_location"):
+                        side,index = exc.rule_location
+                        location = self.rule_sources[side][index]
+                    raise diagnose(exc,self.lab,location) from None
 
     def substitute(self,match):
         value = self.lab.value(match.group(1))
@@ -154,7 +168,7 @@ class Shell:
             self.lab.file(first,self.path(rest or text[1]))
         else:
             spec = text[0].split(":")+text[1:]
-            if len(spec)>=3 and re.match(r"\d{4}-",spec[1]):
+            if 3<=len(spec)<=4 and re.match(r"\d{4}-",spec[1]):
                 self.lab.ticker(first,spec[3] if len(spec)>3 else "1d",10000,
                                 datestring(spec[1]),datestring(spec[2]))
             elif len(spec)<=3:
@@ -168,31 +182,45 @@ class Shell:
         sub = a[0].lower() if a else ""
         if cmd=="bootstrap" and sub=="block":
             return self.dispatch("blockboot",a[1:])
-        if cmd in {"backtest","bootstrap","permutation","costs","risk","walk"}:
-            bounds = {"backtest":(1,3),"bootstrap":(0,4),"permutation":(1,5),
-                      "costs":(0,4),"risk":(3,5),"walk":(3,100)}
-            lo,hi = bounds[cmd]
-            if not lo<=len(a)<=hi or (cmd=="costs" and len(a) in (1,2)):
-                raise ValueError(reference(cmd))
+        check(cmd,a,sub)
         if cmd=="exit":
             self.done = True
         elif cmd=="help":
-            topic = STUDY_NAMES.get(sub,sub)
-            if topic in catalog(lab.custom):
-                group,factory = catalog(lab.custom)[topic]
-                print(group,topic,factory if group=="custom" else inspect.signature(factory))
+            study_only = sub in ("indicator","i") and len(a)==2
+            name = a[1].lower() if study_only else sub
+            usage = "" if study_only else reference(" ".join(a))
+            if usage:
+                print(console.help_text(usage))
+                return
+            topic = STUDY_NAMES.get(name,name)
+            studies = catalog(lab.custom)
+            if topic in studies:
+                group,factory = studies[topic]
+                signature = factory if group=="custom" else inspect.signature(factory)
+                if group!="custom" and "df" in signature.parameters:
+                    signature = signature.replace(parameters=[p for p in signature.parameters.values() if p.name!="df"])
+                console.label(group,topic,signature)
+                if hasattr(factory,"description"):
+                    print(factory.description)
+                    if factory.suffixes:
+                        console.label("Fields",", ".join(topic+"_"+k for k in factory.suffixes))
+                    if group=="candles":
+                        print("1 = match, 0 = absent. A directional pattern uses -1 for bearish.")
+            elif topic in ("poc","profile","vp","volumeprofile"):
+                print(console.help_text(reference("poc" if topic=="poc" else "profile")))
             else:
-                print(reference(sub) or "No help found. Type help for all commands.")
+                from .diagnostics import unknown
+                raise unknown("help topic",name,[*COMMANDS,*studies],"Type 'h' for all commands or 'il' for indicators.")
         elif cmd=="define":
-            if len(a)!=2:
-                raise ValueError("Use define NAME = VALUE")
+            if len(a)!=2 or a[1]=="=":
+                raise Problem("A definition needs a name and a value","Try 'd fast = 5' or 'd weights = [0.3, 0.7]'.")
             lab.define(a[0],a[1])
             self.dispatch("vars",[a[0]])
         elif cmd=="vars":
             for name in ([sub] if sub else lab.variables):
                 v = lab.value(name)
                 kind = "vector" if isinstance(v,np.ndarray) else type(v).__name__
-                print(name,"("+kind+")",v.tail().to_string() if isinstance(v,pd.Series) else repr(v))
+                console.label(name,"("+kind+")",v.tail().to_string() if isinstance(v,pd.Series) else repr(v))
         elif cmd=="undef":
             del lab.variables[sub]
         elif cmd=="manual":
@@ -202,12 +230,14 @@ class Shell:
         elif cmd=="setup":
             data.setup(lab.home)
         elif cmd=="paths":
-            print(lab.home,lab.custom,lab.home/"reports",MANUAL,sep="\n")
-            print("Calculation engine",engine())
+            console.table(("Location","Path"),[("State",lab.home),("Indicators",lab.custom),("Reports",lab.home/"reports"),("Manual",MANUAL)],wrap_last=False)
+            console.label("Calculation engine",engine())
         elif cmd=="run":
             self.run(self.path(a[0]))
         elif cmd in ("demo","ticker","load","use","refresh"):
             if cmd=="demo":
+                if a and int(a[0])<2:
+                    raise Problem("Demo needs at least two bars","Try 'm 320 42' for 320 simulated bars.",index=0)
                 lab.load("DEMO",data.demo(*map(int,a)),"Synthetic")
             elif cmd=="ticker":
                 self.ticker(a)
@@ -217,11 +247,11 @@ class Shell:
                 lab.use(sub)
             else:
                 lab.refresh()
-            print(lab.symbol,lab.market.source,len(lab.frame),"bars |",lab.frame.index[-1],
-                  "| close",fmt(lab.frame.close.iloc[-1]))
+            console.label(lab.symbol,lab.market.source,len(lab.frame),"bars |",lab.frame.index[-1],
+                  "| close",console.style(fmt(lab.frame.close.iloc[-1]),"bold"))
         elif cmd in ("sources","request"):
             order = lab.sources()
-            print("Search order"," > ".join(order) or "offline")
+            console.label("Search order"," > ".join(order) or "offline")
             cfg = data.config(lab.home)
             for name in order:
                 info = ""
@@ -237,8 +267,11 @@ class Shell:
             if lab.symbol:
                 print(lab.symbol,lab.market.source,lab.frame.index[-1])
         elif cmd=="list":
-            for k,v in lab.markets.items():
-                print("*" if k==lab.symbol else " ",k,len(v.raw),v.source)
+            if not lab.markets:
+                print("No symbols loaded. Try 'm' or 't AAPL'.")
+            else:
+                console.table(("Symbol","Bars","Source"),[("* "+k if k==lab.symbol else "  "+k,len(v.raw),v.source)
+                                                           for k,v in lab.markets.items()])
         elif cmd=="periods":
             lab.periods = positive(sub)
             print(lab.periods,"bars/year")
@@ -260,38 +293,66 @@ class Shell:
         elif cmd in ("add","indicator"):
             if sub in ("volume","order") and len(a)>1 and a[1].lower()==("profile" if sub=="volume" else "book"):
                 self.dispatch(a[1].lower(),a[2:])
-            elif sub in ("ticker","t","indicator","i","book","profile","vp","volumeprofile","orderbook"):
+            elif sub in ("ticker","t","indicator","i","book","profile","vp","poc","volumeprofile","orderbook"):
                 action = {"vp":"profile","volumeprofile":"profile","orderbook":"book"}.get(sub,ALIASES.get(sub,sub))
                 self.dispatch(action,a[1:])
             elif sub in LEVELS or sub=="level":
+                topic = "add "+LEVELS.get(sub,sub)
+                if len(a)<(3 if sub=="level" else 2):
+                    hint = "Try 'add level floor 95'." if sub=="level" else f"Try '{topic} 95'."
+                    raise Problem(f"Missing price for '{topic}'",hint,index=len(a),topic=topic)
+                if len(a)>3:
+                    raise Problem(f"Unexpected argument '{a[3]}'","Use one price and one name.",index=3,topic=topic)
                 if sub=="level":
                     key,value = a[1],a[2]
                 else:
                     key,value = a[2] if len(a)>2 else LEVELS[sub],a[1]
-                lab.level(key,float(value))
-                print(key,value)
+                try:
+                    price = float(value)
+                    if not math.isfinite(price) or price<=0:
+                        raise ValueError
+                except ValueError:
+                    raise Problem(f"Expected a positive price, got '{value}'","Enter a number such as 12.56 without a currency sign.",value,topic=topic) from None
+                lab.level(key,price)
+                console.label(key,value)
             else:
                 alias = None
                 if len(a)>=3 and a[-2].lower()=="as":
                     alias = a[-1]
                     a = a[:-2]
-                print("Added",", ".join(lab.add(a[0],*a[1:],alias=alias)))
+                fields = lab.add(a[0],*a[1:],alias=alias)
+                console.label("Added",", ".join(fields),role="good")
+                added = next(reversed(lab.market.studies.values()))
+                if added.slug in ("fitp","formation"):
+                    options = added.options
+                    required = options["window"]+options["skip"]+1
+                    if len(lab.frame)<required:
+                        console.label("Warm-up",f"{required} bars needed, {len(lab.frame)} loaded. "
+                                      "Load more history or use a shorter window.",role="warn")
+                elif added.slug=="orb" and lab.frame[fields[0]].isna().all():
+                    console.label("Warm-up","Load intraday data with enough bars on one date.",role="warn")
         elif cmd=="indicators":
             items = catalog(lab.custom)
-            for category in sorted({v[0] for v in items.values()}):
-                if not sub or category==sub:
-                    print(f"{category:>14}  "," ".join(sorted(k for k,v in items.items() if v[0]==category)))
-            print("Aliases",pairs(STUDY_NAMES))
+            console.indicators(items,STUDY_NAMES," ".join(a).lower())
         elif cmd=="show":
-            print("Studies",", ".join(lab.market.studies))
-            print("Fields",", ".join(lab.frame))
-            print("Levels",pairs(lab.market.levels))
+            console.label("Studies",", ".join(lab.market.studies))
+            if lab.market.bins:
+                console.label("Profile",lab.market.placement,lab.market.bins,lab.market.profile_options)
+            if lab.market.poc_options is not None:
+                console.label("POC",lab.market.poc_options)
+            console.label("Fields",", ".join(lab.frame))
+            console.label("Levels",pairs(lab.market.levels))
         elif cmd=="clear":
             lab.market.studies.clear()
+            lab.market.bins = 0
+            lab.market.profile_options = {}
+            lab.market.poc_options = None
             lab.market.update(lab.market.raw)
             lab.changed()
         elif cmd=="remove":
             if "--all" in a:
+                if not any(item.slug==sub for item in lab.market.studies.values()):
+                    raise Problem(f"No active indicators named '{sub}'","Use 'show' for active names or 'rm ema --all' for all EMA studies.",sub)
                 for name,item in list(reversed(lab.market.studies.items())):
                     if item.slug==sub:
                         lab.remove(name)
@@ -302,29 +363,34 @@ class Shell:
             if cmd=="returns":
                 r = d.close.pct_change()
                 d = pd.DataFrame({"simple":r,"log":np.log1p(r)})
-            print(d.tail(positive(sub or (5 if cmd=="print" else 10))).to_string())
-        elif cmd in ("book","profile","quote","tape","sweep"):
+            console.frame(d.tail(positive(sub or (5 if cmd=="print" else 10))).to_string())
+        elif cmd in ("book","profile","poc","quote","tape","sweep"):
             self.liquidity(cmd,a)
         elif cmd=="stats":
-            print(pairs(lab.stats(sub,weight=float(a[1]) if len(a)>1 else .5,lag=positive(a[2]) if len(a)>2 else 1)))
+            console.metrics(lab.stats(sub,weight=float(a[1]) if len(a)>1 else .5,lag=positive(a[2]) if len(a)>2 else 1),"Return statistics")
         elif cmd=="costs":
             if a:
-                lab.costs = Costs(*map(float,a))
-            print(lab.costs)
+                values = list(map(float,a))
+                for i,v in enumerate(values):
+                    if not math.isfinite(v) or v<0:
+                        field = ("Fee","Slippage","Spread","Commission")[i]
+                        raise Problem(f"{field} cannot be {a[i]}","Use zero to disable this cost or enter a positive number.",index=i)
+                lab.costs = Costs(*values)
+            console.metrics(vars(lab.costs),"Costs per order")
         elif cmd=="risk":
             if sub=="vol":
                 target,vol = map(float,a[1:])
                 if not (vol>0 and target>0):
                     raise ValueError("Use positive volatility and dollar target")
-                print("Position value",fmt(target/vol))
+                console.label("Position value",fmt(target/vol))
             elif sub=="stress":
                 qty,price,gap = map(float,a[1:])
                 if not (qty>0 and price>0 and gap>=-1):
                     raise ValueError("Invalid stress inputs")
                 value = qty*price
-                print("Net gap P&L",fmt(value*gap-lab.costs.charge(value)-lab.costs.charge(value*(1+gap))))
+                console.label("Net gap P&L",fmt(value*gap-lab.costs.charge(value)-lab.costs.charge(value*(1+gap))))
             else:
-                print(pairs(sizing(*map(float,a),costs=lab.costs)))
+                console.metrics(sizing(*map(float,a),costs=lab.costs),"Position size")
         elif cmd in ("strategy","start","buy","sell","end","cancel","strategies","signals"):
             self.rules(cmd,a)
         elif cmd=="paper":
@@ -334,7 +400,7 @@ class Shell:
         elif cmd in ("ascii","unicode","browser"):
             self.view = cmd
             if lab.symbol and cmd!="browser":
-                print(terminal(chart(lab),cmd=="ascii"))
+                print(terminal(chart(lab),cmd=="ascii",color=console.colors()))
         elif cmd in ("chart","output","oc","od"):
             if cmd=="output":
                 sub = '--'+sub.lstrip('-')
@@ -346,7 +412,7 @@ class Shell:
             elif sub=="--out" or sub.startswith("--out="):
                 print(chart(lab).export(self.path(a[1] if sub=="--out" else a[0].split("=",1)[1])))
             elif sub in ("ascii","unicode") or (not a and self.view!="browser"):
-                print(terminal(chart(lab),(sub or self.view)=="ascii"))
+                print(terminal(chart(lab),(sub or self.view)=="ascii",color=console.colors()))
             elif a or self.batch:
                 print(chart(lab).export(self.path(a[0] if a else "chart.html")))
             else:
@@ -357,12 +423,22 @@ class Shell:
 
     def liquidity(self,cmd,a):
         lab,m = self.lab,self.lab.market
-        if cmd=="profile":
-            bins = positive(a[0]) if a else 24
-            vp = profile(m.raw,bins,m.tape)
-            m.bins = bins
-            print("Tape" if m.tape is not None else "Bar estimate","| POC bin",fmt(vp.idxmax()))
-            print(vp.to_string())
+        if cmd in ("profile","poc"):
+            try:
+                result = lab.add(cmd,*a)
+            except (ValueError,TypeError) as exc:
+                token = next((arg for arg in a if arg.split("=")[0].lower() in str(exc).lower()),"")
+                example = "vp 90 110 20 panel=vl" if cmd=="profile" else "pc 90 110 20"
+                raise Problem(str(exc),f"Try '{example}' or omit the prices to use the full range.",
+                              token,topic=cmd) from None
+            if cmd=="poc":
+                console.label("POC",fmt(result),"| panel 0 | chart only")
+            else:
+                meta = result.attrs
+                console.label(meta["source"],m.placement, "|", meta["observations"],"observations",
+                              "| POC "+fmt(meta["poc"]) if "poc" in meta else "")
+                print(result.to_string())
+            return
         elif cmd=="book":
             n = positive(a[-1]) if a and a[-1].isdigit() else 5
             args = a[:-1] if a and a[-1].isdigit() else a
@@ -384,9 +460,9 @@ class Shell:
                 book = m.book
             else:
                 book = lab.book(n)
-            print(book.source,book.time or "", "|",pairs(book.summary(n)))
+            console.metrics(book.summary(n),f"{book.source}  {book.time or ''}")
             for k,v in book.sides.items():
-                print(k,v.head(n).to_string())
+                console.label(k.upper(),v.head(n).to_string(),role="good" if k=="bid" else "warn")
             return
         elif cmd=="tape":
             if not a or a==["auto"]:
@@ -405,11 +481,11 @@ class Shell:
         elif cmd=="quote":
             if a and (len(a)!=2 or a[0]!="at"):
                 raise ValueError("Use quote or quote at TIMESTAMP")
-            print(pairs(lab.quote(at=a[1] if a else None)))
+            console.metrics(lab.quote(at=a[1] if a else None),"Quote")
         else:
             if not m.book:
                 lab.book()
-            print(m.book.source,m.book.time or "",pairs(m.book.sweep(a[0],float(a[1]))))
+            console.metrics(m.book.sweep(a[0],float(a[1])),f"{m.book.source}  {m.book.time or ''}")
             return
         lab.changed()
 
@@ -424,48 +500,56 @@ class Shell:
             if not a[-1].isidentifier():
                 raise ValueError("Choose a strategy identifier")
             self.draft = dict(name=a[-1],buy=[],sell=[])
+            self.rule_sources = {'buy':[], 'sell':[]}
         elif cmd=="strategies":
+            if not lab.rules:
+                print("No saved strategies. Type 's trend' to start one.")
             for name,rules in lab.rules.items():
-                print(name,rules)
+                print(console.style(name))
+                for side,conditions in rules.items():
+                    for expr in conditions:
+                        console.label("  "+side+" if",expr,role="good" if side=="buy" else "warn")
         elif cmd=="signals":
-            print(lab.signals(a[0]).tail(positive(a[1]) if len(a)>1 else 5).to_string())
+            console.frame(lab.signals(a[0]).tail(positive(a[1]) if len(a)>1 else 5).to_string())
         elif cmd=="cancel":
             self.draft = None
+            self.rule_sources = {}
         elif not self.draft:
-            raise ValueError("Use strategy NAME first")
+            raise Problem("No strategy is being written","Start with 'strategy trend'. For simulated orders use 'paper buy QTY' or 'paper sell QTY'.")
         elif cmd=="end":
             if a and a[-1] not in ("strategy",self.draft["name"]):
-                raise ValueError("Strategy name mismatch")
+                raise Problem(f"Expected strategy '{self.draft['name']}', got '{a[-1]}'","Use 'end' to finish the current strategy or 'cancel' to discard it.",a[-1])
             lab.strategy(**self.draft)
-            print("Saved",self.draft["name"])
+            console.label("Saved",self.draft["name"],role="good")
             self.draft = None
+            self.rule_sources = {}
         else:
-            if a[0].lower()!="if":
+            if not a or a[0].lower()!="if":
                 raise ValueError("Use buy if EXPR or sell if EXPR")
             self.draft[cmd].append(" ".join(a[1:]))
 
     def paper(self,a):
         lab = self.lab
-        sub = a[0] if a else "status"
+        sub = a[0].lower() if a else "status"
         if sub=="status":
             acct = lab.account()
-            print("Paper cash",fmt(acct["cash"]))
+            console.label("Paper cash",fmt(acct["cash"]))
             for symbol,pos in acct["positions"].items():
                 if pos["shares"]:
                     mark = lab.markets[symbol].raw.close.iloc[-1] if symbol in lab.markets else None
                     print(symbol,pairs(pos),"last",fmt(mark),"open P&L",
                           fmt(mark*pos["shares"]-pos["basis"]) if mark else "--")
         elif sub=="history":
-            print(pd.DataFrame(lab.account()["trades"]).tail(positive(a[1]) if len(a)>1 else 10).to_string(index=False))
+            console.frame(pd.DataFrame(lab.account()["trades"]).tail(positive(a[1]) if len(a)>1 else 10).to_string(index=False))
         elif sub in ("buy","sell") and len(a) in (2,3):
-            print(pairs(lab.trade(sub,positive(a[1]),float(a[2]) if len(a)>2 else None)))
+            console.metrics(lab.trade(sub,positive(a[1]),float(a[2]) if len(a)>2 else None),"Paper fill")
         elif sub=="step":
             print(lab.step(a[1],positive(a[2]) if len(a)>2 else 1))
         elif sub=="reset" and len(a)==3 and a[2]=="confirm":
             lab.reset(float(a[1]))
             print("Paper account reset")
         else:
-            raise ValueError(reference("paper"))
+            raise Problem("Invalid paper order","Run 'h paper' to see the available actions.")
 
     def research(self,cmd,a):
         lab = self.lab
@@ -483,8 +567,6 @@ class Shell:
             log_inputs = a and a[0]=="log"
             if log_inputs:
                 a = a[1:]
-            if not 2<=len(a)<=6:
-                raise ValueError(reference("montecarlo"))
             mean,vol = map(float,a[:2])
             options = {k:t(v) for (k,t),v in zip([("paths",int),("steps",int),("start",float),("seed",int)],a[2:])}
             result = monte_carlo(mean,vol,periods=lab.periods,log_inputs=log_inputs,**options)
@@ -495,8 +577,8 @@ class Shell:
             if a and a[-1].lower() in ("moving","circular"):
                 method = a[-1].lower()
                 a = a[:-1]
-            if len(a)>4:
-                raise ValueError(reference("blockboot"))
+            if len(a)>4 or (a and a[-1].isalpha()):
+                raise Problem(f"Invalid block bootstrap argument '{a[-1]}'","Use 'moving' or 'circular' as the method, for example 'bl 5 1000 252 42 moving'.",a[-1])
             options = dict(zip(("block","paths","steps","seed"),map(int,a)))
             result = lab.block_bootstrap(method=method,**options)
         elif cmd=="permutation":
@@ -510,27 +592,32 @@ class Shell:
         folder = lab.home/"reports"
         folder.mkdir(exist_ok=True)
         self.last_path = result.export(folder/(cmd+".html"))
-        print(pairs(result.metrics) if self.view=="browser" else terminal(result,self.view=="ascii"))
-        print(self.last_path)
+        if self.view=="browser":
+            console.metrics(result.metrics,result.title)
+        else:
+            print(terminal(result,self.view=="ascii",color=console.colors()))
+        console.label("Report",self.last_path)
 
     def interact(self):
         tty = sys.stdin.isatty() and sys.stdout.isatty()
         if tty:
-            from prompt_toolkit import PromptSession, HTML
+            from prompt_toolkit import PromptSession, ANSI
             from prompt_toolkit.completion import WordCompleter
             from prompt_toolkit.history import FileHistory
             words = [*COMMANDS,*catalog(self.lab.custom),*LEVELS,"if","crossup","crossdown","lag","level"]
             prompt = PromptSession(history=FileHistory(str(self.lab.home/"history")),
                                    completer=WordCompleter(words,ignore_case=True),complete_while_typing=False)
-            print("\n  QUANTLAB   /   01     "+data.config(self.lab.home)["provider"].upper())
-            print("  demo   |   tAAPL   |   help   |   Paste lines + Enter   |   Tab completes   |   q exits\n")
+            print(console.style("\nQuantLab 1","title")+"  "+console.style(data.config(self.lab.home)["provider"].upper(),"bold"))
+            print("  m  demo    il  indicators    h  help    n  manual    q  exit")
+            print(console.style("  Paste lines and press Enter. Tab completes a command.\n","quiet"))
         while not self.done:
             try:
                 if tty:
-                    tag = self.lab.symbol or "ready"
+                    tag = self.lab.symbol or ""
                     if self.draft:
-                        tag += " / "+self.draft["name"]
-                    line = prompt.prompt(HTML(f'<b><ansicyan>  QL1</ansicyan></b>  {tag} <ansigreen>&gt;</ansigreen> '))
+                        tag += "  strategy "+self.draft["name"]
+                    message = console.style(console.PROMPT,"title")
+                    line = prompt.prompt(ANSI(message),rprompt=tag)
                 else:
                     line = input()
                 self.execute(line)
@@ -539,23 +626,40 @@ class Shell:
             except KeyboardInterrupt:
                 print("Interrupted")
             except Exception as e:
-                print("  !",e,file=sys.stderr)
+                from .diagnostics import report
+                report(e,self.lab)
+
+
+class StartupParser(argparse.ArgumentParser):
+    def error(self,message):
+        from .diagnostics import Diagnostic, report, unknown
+        if message.startswith("unrecognized arguments:"):
+            token = message.split(": ",1)[1].split()[0]
+            issue = unknown("option",token,self._option_string_actions,"See 'quantlab --help'.")
+        else:
+            option = re.search(r"argument ([-\w/]+)",message)
+            token = option[1].split("/")[-1] if option else ""
+            issue = Problem(message,"Run 'quantlab --help' to see the startup options.",token)
+        line = "quantlab "+token
+        report(Diagnostic(("startup",1,line,0,line,"",[]),issue,"quantlab [FILE.ql1] [-c COMMAND] [-b] [-e] [-s] [-H DIR]"))
+        self.exit(2)
 
 
 def main(argv=None):
     if hasattr(sys.stdout,"reconfigure") and not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(prog="quantlab")
+    parser = StartupParser(prog="quantlab")
     parser.add_argument("file",nargs="?")
     parser.add_argument("-c","--command")
-    parser.add_argument("--batch",action="store_true",help="exit after running, do not launch viewers")
-    parser.add_argument("--setup",action="store_true",help="configure market data and exit")
-    parser.add_argument("--home",type=Path,help="override QuantLab 1 user state root")
-    parser.add_argument("--example",action="store_true",help="run the bundled offline lesson")
+    parser.add_argument("-b","--batch",action="store_true",help="exit after running, do not launch viewers")
+    parser.add_argument("-s","--setup",action="store_true",help="configure market data and exit")
+    parser.add_argument("-H","--home",type=Path,help="override QuantLab 1 user state root")
+    parser.add_argument("-e","--example",action="store_true",help="run the bundled offline lesson")
     args = parser.parse_args(argv)
-    app = Shell(Lab(args.home),args.batch)
+    app = None
     rc = 0
     try:
+        app = Shell(Lab(args.home),args.batch)
         if args.setup:
             data.setup(app.lab.home)
             return 0
@@ -566,8 +670,17 @@ def main(argv=None):
         if args.command:
             app.execute(args.command)
     except (Exception,KeyboardInterrupt) as e:
-        print("  !",e,file=sys.stderr)
+        from .diagnostics import report
+        if app is None:
+            report(e,command="quantlab --home "+str(args.home or data.home()))
+            return 1
+        report(e,app.lab,"setup" if args.setup else "run "+str(args.file or "lesson.ql1"))
         rc = 1
     if not args.batch and not args.setup and not app.done:
-        app.interact()
+        try:
+            app.interact()
+        except Exception as exc:
+            from .diagnostics import report
+            report(exc,app.lab,"quantlab")
+            return 1
     return rc

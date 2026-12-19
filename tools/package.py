@@ -19,7 +19,7 @@ with ZipFile(archive,"w",compression=ZIP_DEFLATED) as bundle:
     bundle.write(wheel,wheel.name)
     for file in ("install.py","install.cmd","runtime.ps1","install.sh","README.md","quantlab1/QuantLab1-Manual.pdf",
                  "quantlab1/lesson.ql1","examples/depth.csv","examples/market.csv","examples/tape.csv",
-                 "examples/liquidity.ql1","examples/sdk.py"):
+                 "examples/liquidity.ql1","examples/indicators.ql1","examples/sdk.py"):
         if file=="install.cmd":
             bundle.writestr(file,(root/file).read_text(encoding="utf8").replace("\n","\r\n").encode())
         else:

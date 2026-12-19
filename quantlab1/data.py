@@ -12,7 +12,6 @@ import warnings
 
 import numpy as np
 import pandas as pd
-import requests
 
 PROVIDERS = {
     "yahoo": ("Yahoo Finance via yfinance | no key", "", ()),
@@ -168,6 +167,9 @@ def setup(folder):
 def normalize(frame):
     d = frame.copy()
     d.columns = [str(c).lower().strip() for c in d]
+    if d.columns.has_duplicates:
+        name = d.columns[d.columns.duplicated()][0]
+        raise ValueError(f"Duplicate column {name!r}. Give each field a distinct column name.")
     for name in ("datetime", "timestamp", "date", "time"):
         if name in d:
             d = d.set_index(name)
@@ -179,17 +181,28 @@ def normalize(frame):
     if d.index.tz is not None:
         d.index = d.index.tz_convert("UTC").tz_localize(None)
     d.index.name = "datetime"
-    if d.index.has_duplicates or d.index.hasnans or len(d) < 2:
+    if d.index.has_duplicates:
+        duplicate = d.index[d.index.duplicated()][0]
+        raise ValueError(f"Duplicate timestamp {duplicate}. Keep one bar per timestamp.")
+    if d.index.hasnans or len(d) < 2:
         raise ValueError("Need two or more distinct, valid timestamps")
     if not set(OHLC).issubset(d):
-        raise ValueError("Supply open, high, low, close columns")
+        missing = ", ".join(key for key in OHLC if key not in d)
+        raise ValueError(f"Missing price columns: {missing}. Supply open, high, low and close for each bar.")
     if "volume" not in d:
         d["volume"] = 0
     d = d[OHLC + ["volume"]].astype(float).sort_index()
     if (not np.isfinite(d.values).all() or (d[OHLC] <= 0).any().any()
             or (d.volume < 0).any() or (d.high < d[OHLC].max(axis=1)).any()
             or (d.low > d[OHLC].min(axis=1)).any()):
-        raise ValueError("Invalid OHLC range, price or volume")
+        # Only inspect individual cells if the vectorized validation failed.
+        for stamp,bar in d.iterrows():
+            for key,value in bar.items():
+                if not np.isfinite(value) or value<0 or (key!="volume" and value==0):
+                    expected = "nonnegative volume" if key=="volume" else "a positive price"
+                    raise ValueError(f"Invalid {key} at {stamp}: {value}. Supply {expected}.")
+            if bar.high<max(bar.open,bar.close,bar.low) or bar.low>min(bar.open,bar.close):
+                raise ValueError(f"Prices at {stamp} fall outside the bar. Low {bar.low:g} and high {bar.high:g} must contain open {bar.open:g} and close {bar.close:g}.")
     return d
 
 
@@ -203,6 +216,7 @@ def demo(n=320, seed=42):
 
 
 def get_json(url, params=None, headers=None):
+    import requests
     try:
         response = requests.get(url, params=params, headers=headers, timeout=15, allow_redirects=False)
         response.raise_for_status()
