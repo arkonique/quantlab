@@ -55,6 +55,39 @@ class Feeds(unittest.TestCase):
         with patch("quantlab1.data.get_json",return_value=[dict(time=AT,price="10",size="2",side="sell")]):
             self.assertEqual(self.lab.tape().delta.iloc[0],2)
 
+    def test_yahoo_checks_only_requested_bars(self):
+        history = data.demo(500)
+        history.iloc[0,0] = 0
+        with patch("yfinance.Ticker") as ticker:
+            call = ticker.return_value.history
+            call.return_value = history.rename(columns=str.title).iloc[::-1]
+            self.lab.ticker("AAPL")
+            self.assertEqual(call.call_args.kwargs["period"],"2y")
+            self.assertEqual(len(self.lab.frame),250)
+            self.assertEqual(self.lab.frame.index[-1],history.index[-1])
+            with self.assertRaisesRegex(ValueError,"invalid timestamps, prices or volume"):
+                self.lab.ticker("AAPL",count=500)
+            with self.assertRaisesRegex(ValueError,"invalid timestamps, prices or volume"):
+                self.lab.ticker("AAPL",start="2024-01-01",end="2025-01-01")
+            self.assertNotIn("period",call.call_args.kwargs)
+
+    def test_yahoo_actionable_errors(self):
+        with patch("yfinance.Ticker") as ticker:
+            call = ticker.return_value.history
+            for error,label in [(TimeoutError("Resolving timed out"),"DNS lookup failed"),
+                                (TimeoutError(),"request timed out"),
+                                (ValueError("429 secret"),"rate limited"),
+                                (ValueError("secret"),"history request failed")]:
+                call.side_effect = error
+                with self.assertRaisesRegex(ValueError,label) as err:
+                    self.lab.ticker("AAPL")
+                self.assertIn("Yahoo needs no key",str(err.exception))
+                self.assertNotIn("secret",str(err.exception))
+            call.side_effect = None
+            call.return_value = pd.DataFrame()
+            with self.assertRaisesRegex(ValueError,"empty response"):
+                self.lab.ticker("AAPL")
+
     def test_multiselect_and_discovery(self):
         store = MagicMock()
         with patch.dict(sys.modules,{"keyring":store}),patch("builtins.input",side_effect=[

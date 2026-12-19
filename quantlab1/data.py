@@ -237,6 +237,56 @@ def fetch(folder, symbol, interval="1d", count=250, start=None, end=None):
     return resolve(folder,"bars",symbol,interval=interval,count=count,start=start,end=end)
 
 
+def _yahoo_period(n,unit,count):
+    if unit=="m":
+        return "5d" if n=="1" else "1mo"
+    if unit=="h":
+        return "1y"
+    # Leave room for holidays and missing sessions without fetching decades by default.
+    sessions = count*int(n)*{"d":1,"wk":5,"mo":21}[unit]
+    return next((period for capacity,period in ((110,"6mo"),(225,"1y"),(450,"2y"),
+                                                (1125,"5y"),(2250,"10y"))
+                 if sessions<=capacity),"max")
+
+
+def _yahoo_bars(symbol,n,unit,count,start,end):
+    import yfinance as yf
+    from .feeds import Unavailable
+
+    dates = dict(start=start,end=end) if start else dict(period=_yahoo_period(n,unit,count))
+    try:
+        # Request per-call exceptions without changing yfinance's global debug settings.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore",message="'raise_errors' deprecated",category=DeprecationWarning)
+            frame = yf.Ticker(symbol).history(interval=n+unit,auto_adjust=True,actions=False,
+                                              timeout=15,raise_errors=True,**dates)
+    except Exception as error:
+        # Never print an upstream URL, cookie or credential in the shell.
+        reason = (type(error).__name__+" "+str(error)).lower()
+        if "ratelimit" in reason or "too many requests" in reason or "429" in reason:
+            message = "rate limited, retry later"
+        elif "resolv" in reason or "getaddrinfo" in reason:
+            message = "DNS lookup failed, check connectivity"
+        elif "timeout" in reason or "timed out" in reason:
+            message = "request timed out, retry or check connectivity"
+        elif "certificate" in reason or "sslerror" in reason:
+            message = "TLS certificate verification failed"
+        elif "connection" in reason:
+            message = "connection failed, check network or proxy"
+        elif "401" in reason or "403" in reason:
+            message = "Yahoo rejected the request, retry later"
+        elif "missingerror" in reason:
+            message = "no prices returned, check symbol, dates and Yahoo connectivity"
+        else:
+            message = f"history request failed with {type(error).__name__}"
+        raise Unavailable(message) from None
+    if frame is None or frame.empty:
+        raise Unavailable("empty response, check symbol, period and Yahoo connectivity")
+    if not start:
+        frame = frame.sort_index().tail(count)
+    return frame
+
+
 def standard_bars(folder,cfg,provider,symbol,interval,count,start,end):
     unit = re.fullmatch(r"(\d+)(min|m|h|day|d|wk|week|mo|month)", interval.lower())
     if not unit or not 1 <= count <= 10000:
@@ -244,10 +294,7 @@ def standard_bars(folder,cfg,provider,symbol,interval,count,start,end):
     n, suffix = unit.groups()
     u = {"min":"m","day":"d","week":"wk","month":"mo"}.get(suffix,suffix)
     if provider == "yahoo":
-        import yfinance as yf
-        period = {"m":"5d" if n == "1" else "1mo", "h":"1y"}.get(u,"max")
-        dates = dict(start=start, end=end) if start else dict(period=period)
-        d = yf.Ticker(symbol).history(interval=n+u, auto_adjust=True, timeout=15, **dates)
+        return _yahoo_bars(symbol,n,u,count,start,end)
     elif provider == "twelve":
         size = n + dict(m="min",h="h",d="day",wk="week",mo="month")[u]
         params = dict(symbol=symbol, interval=size, timezone="UTC", outputsize=min(count,5000),

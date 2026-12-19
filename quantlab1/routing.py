@@ -90,7 +90,10 @@ def _query(folder,cfg,name,kind,symbol,interval,count,start,end,levels,at):
 
 def _validate(kind,result,count,start,end):
     if kind=="bars":
-        frame = data.normalize(result)
+        try:
+            frame = data.normalize(result)
+        except (ValueError,TypeError,KeyError):
+            raise Unavailable("invalid timestamps, prices or volume in returned bars") from None
         if start:
             lo,hi = [feeds.timestamp(t).tz_localize(None) for t in (start,end)]
             frame = frame.loc[(frame.index>=lo)&(frame.index<hi)]
@@ -179,4 +182,6 @@ def resolve(folder,kind,symbol,*,interval="1d",count=250,start=None,end=None,lev
     detail = ", ".join(failures) or "no compatible provider configured"
     hint = {"book":"Try book FILE.csv (side,price,size), or quote for a top quote only.",
             "tape":"Try tape FILE.csv (price,size,side)."}.get(kind,"")
+    if kind=="bars" and len(failures)==1 and failures[0].startswith("yahoo ("):
+        raise ValueError(f"No bars for {symbol}. {detail}. Yahoo needs no key. Retry, use demo or run setup for another feed.")
     raise ValueError(f"No {kind} for {symbol}. {detail}. Check sources, setup and data permissions. {hint}".strip())
