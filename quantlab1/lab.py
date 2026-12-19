@@ -13,7 +13,7 @@ from core.indicators import _engine
 from . import data
 from .depth import profile, profile_args
 from .routing import resolve, sources
-from .research import _validate, execute, orders, Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
+from .research import action, directions, simulate, _validate, execute, orders, Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
 from .studies import batchable, Study, TEMPLATE, RESERVED, Variables, signals
 
 
@@ -296,8 +296,16 @@ class Lab:
     def value(self, name):
         return self.variables.resolve(name.lower(),*self.context())
 
-    def strategy(self, name, buy, sell):
-        rules = {k:[v] if isinstance(v,str) else list(v) for k,v in (("buy",buy),("sell",sell))}
+    def strategy(self, name, buy=None, sell=None, *, short=None, cover=None, long=None, exit_long=None):
+        if (long is not None and buy is not None) or (exit_long is not None and sell is not None):
+            raise ValueError("Use either buy/sell or long/exit_long for the long rules")
+        sides = dict(buy=long if long is not None else buy, sell=exit_long if exit_long is not None else sell,
+                     short=short, cover=cover)
+        rules = {k:[v] if isinstance(v,str) else list(v or []) for k,v in sides.items()}
+        if not rules["short"] and not rules["cover"]:
+            del rules["short"], rules["cover"]
+        elif not rules["buy"] and not rules["sell"]:
+            del rules["buy"], rules["sell"]
         signals(rules,self.frame,self.market.levels,self.market.aliases,self.variables)
         self.rules[name] = rules
         return rules
@@ -331,6 +339,9 @@ class Lab:
         _validate(cash,self.periods,len(market.raw),qty)
         def score(raw):
             sig = self.signals(name,market.calculate(raw))
+            if "short" in sig or self.costs.leverage>1:
+                return simulate(raw.open.to_numpy(),raw.close.to_numpy(),directions(sig),
+                                cash,self.costs,self.periods,qty)
             return execute(raw.open.to_numpy(),raw.close.to_numpy(),orders(sig.buy,sig.sell),
                            cash,self.costs,qty)
 
@@ -343,6 +354,10 @@ class Lab:
                     values = values.replace([np.inf,-np.inf],np.nan)
                 fields[study.name] = values
             sig = self.signals(name,fields)
+            if "short" in sig or self.costs.leverage>1:
+                masks = directions(sig)
+                return [simulate(path[:,0],path[:,3],tuple(x[:,j] for x in masks),
+                                 cash,self.costs,self.periods,qty) for j,path in enumerate(block)]
             buy,sell = (sig[k].to_numpy().T for k in ("buy","sell"))
             if type(self.costs) is Costs:
                 result = _engine.returns(block[:,:,0],block[:,:,3],buy,sell,cash,
@@ -363,16 +378,22 @@ class Lab:
         _validate(cash,self.periods,train,None)
         opening,close = self.market.raw.open.to_numpy(),self.market.raw.close.to_numpy()
         decisions = {}
+        margin = {}
         first = {}
         # Each fold starts in cash. Search the affordable entries once per rule.
         affordable = (cash-self.costs.fee)/(opening[1:]*(1+self.costs.rate)) >= 1
         for name in names:
             sig = self.signals(name)
+            if "short" in sig or self.costs.leverage>1:
+                margin[name] = directions(sig)
+                continue
             decisions[name] = orders(sig.buy,sig.sell)
             first[name] = np.flatnonzero(affordable & sig.buy.to_numpy()[:-1] &
                                          ~sig.sell.to_numpy()[:-1]).tolist()
         rows = []
         def score(name, lo, hi):
+            if name in margin:
+                return simulate(opening,close,margin[name],cash,self.costs,self.periods,lo=lo,hi=hi)
             entries = first[name]
             i = bisect_left(entries,lo)
             if i == len(entries) or entries[i] >= hi-1:
@@ -406,50 +427,171 @@ class Lab:
             raise ValueError("Cash must be positive")
         data.save(self.account_file,dict(cash=cash,positions={},trades=[],seen={}))
 
-    def trade(self, side, qty, price=None, *, account=None, reason="manual", time=None):
-        if side not in ("buy","sell") or int(qty)!=qty or qty<=0:
-            raise ValueError("Use buy or sell and positive whole shares")
-        a = self.account() if account is None else account
-        entry = a["positions"].setdefault(self.symbol,{"shares":0,"basis":0.})
-        if price is None:
-            price = float(self.frame.close.iloc[-1])
-        if price<=0 or not math.isfinite(price):
-            raise ValueError("Invalid price")
+    def _portfolio(self, account):
+        equity = account["cash"]
+        gross = longs = restricted = 0.
+        for symbol,pos in account["positions"].items():
+            n = pos["shares"]
+            if not n:
+                continue
+            if "mark" not in pos:  # Accounts saved before short positions were supported.
+                pos["mark"] = (float(self.markets[symbol].raw.close.iloc[-1])
+                               if symbol in self.markets else pos["basis"]/n)
+            value = n*pos["mark"]
+            equity += value
+            gross += abs(value)
+            longs += max(value,0)
+            restricted += pos.get("proceeds",0)
+        return equity, gross, longs, max(0,restricted-account["cash"])
+
+    def paper_status(self):
+        account = self.account()
+        equity,gross,_,loan = self._portfolio(account)
+        return {"Cash":account["cash"], "Equity":equity, "Gross exposure":gross,
+                "Buying power":max(0,equity/self.costs.initial-gross), "Margin loan":loan,
+                "Maintenance required":gross*self.costs.maintenance,
+                "Interest paid":account.get("interest",0), "Borrow paid":account.get("borrow",0)}
+
+    def _fill(self, account, symbol, side, qty, price, reason, time):
+        pos = account["positions"].setdefault(symbol,{"shares":0,"basis":0.})
+        held = pos["shares"]
+        pos["mark"] = price
         fee = self.costs.charge(price*qty)
+        delta = qty if side in ("buy","cover") else -qty
+        debit = delta*price+fee
         pnl = None
-        if side=="buy":
-            debit = price*qty+fee
-            if debit>a["cash"]:
-                raise ValueError(f"Insufficient paper cash. Buying {qty} {self.symbol} costs {debit:,.2f} including fees. Available cash is {a['cash']:,.2f}.")
-            a["cash"] -= debit
-            entry["basis"] += debit
-            entry["shares"] += qty
+        if side in ("buy","short"):
+            if held*delta < 0:
+                raise ValueError("Close the current position with sell or cover before changing direction")
+            equity,gross,_,_ = self._portfolio(account)
+            available = equity-gross*self.costs.initial
+            maximum = self.costs.capacity(available,price)
+            if qty>maximum:
+                raise ValueError(f"Insufficient paper cash or margin. At {price:g} you can open at most {maximum} more shares including costs.")
+            pos["basis"] += debit
+            if side=="short":
+                pos["proceeds"] = pos.get("proceeds",0.)+price*qty
         else:
-            if qty>entry["shares"]:
-                raise ValueError(f"Cannot sell {qty} {self.symbol}. Your paper account holds {entry['shares']} shares.")
-            basis = entry["basis"]*qty/entry["shares"]
-            pnl = price*qty-fee-basis
-            a["cash"] += price*qty-fee
-            entry["shares"] -= qty
-            entry["basis"] -= basis
-        trade = dict(symbol=self.symbol,time=str(time or self.frame.index[-1]),side=side,
-                     qty=qty,price=price,cost=fee,pnl=pnl,reason=reason)
-        a["trades"].append(trade)
-        data.save(self.account_file,a)
+            if held*delta>=0 or qty>abs(held):
+                raise ValueError(f"Cannot {side} {qty} {symbol}. Your paper account holds {held} shares.")
+            fraction = qty/abs(held)
+            basis = pos["basis"]*fraction
+            pnl = -debit-basis
+            pos["basis"] -= basis
+            if side=="cover":
+                pos["proceeds"] *= 1-fraction
+        account["cash"] -= debit
+        pos.update(shares=held+delta, asof=str(time))
+        trade = dict(symbol=symbol,time=str(time),side=side,shares=qty,price=price,
+                     cost=fee,pnl=pnl,reason=reason)
+        account["trades"].append(trade)
         return trade
 
+    def _liquidate(self, account, time, phase):
+        equity,gross,_,_ = self._portfolio(account)
+        if not self.costs.breached(equity,gross):
+            return None
+        for symbol,pos in account["positions"].items():
+            n = pos["shares"]
+            if n:
+                self._fill(account,symbol,"sell" if n>0 else "cover",abs(n),
+                           pos["mark"],"margin "+phase,time)
+        return account["trades"][-1]
+
+    def _settle(self, account, time, price):
+        pos = account["positions"].get(self.symbol)
+        if not pos or not pos["shares"]:
+            return None
+        pos["mark"] = price
+        if pos.get("charged")!=str(time):
+            _,_,longs,debt = self._portfolio(account)
+            value = pos["shares"]*price
+            allocated = debt*value/longs if value>0 and longs else 0.
+            interest,borrow = self.costs.financing(allocated,max(0,-value),self.periods)
+            account["cash"] -= interest+borrow
+            pos["basis"] += interest+borrow
+            account["interest"] = account.get("interest",0.)+interest
+            account["borrow"] = account.get("borrow",0.)+borrow
+            pos["charged"] = str(time)
+        pos["asof"] = str(time)
+        return self._liquidate(account,time,"close")
+
+    def _advance(self, account, before_open=False):
+        """Accrue the active symbol's unprocessed bars, with no invented signals."""
+        pos = account["positions"].get(self.symbol)
+        if not pos or not pos["shares"]:
+            return None
+        bars = self.market.raw
+        if "asof" not in pos:
+            # An older ledger has no financing cursor. Start at this close without
+            # retroactively applying new rates to bars from a previous session.
+            pos.update(asof=str(bars.index[-1]),mark=float(bars.close.iloc[-1]))
+        start = pd.Timestamp(pos["asof"])
+        if start>bars.index[-1]:
+            raise ValueError("Paper position is newer than this history. Load the latest bars.")
+        first = bars.index.searchsorted(start,side="right")
+        for row in bars.iloc[first:len(bars)-int(before_open)].itertuples():
+            pos["mark"] = float(row.open)
+            forced = self._liquidate(account,row.Index,"open") or self._settle(account,row.Index,float(row.close))
+            if forced:
+                return forced
+        return None
+
+    def mark(self):
+        """Mark the active paper position through the latest loaded close."""
+        a = self.account()
+        result = self._advance(a)
+        pos = a["positions"].get(self.symbol)
+        if pos and pos["shares"]:
+            # A live source may revise the last price without appending a bar.
+            pos["mark"] = float(self.frame.close.iloc[-1])
+            result = self._liquidate(a,self.frame.index[-1],"close")
+        data.save(self.account_file,a)
+        return result or self.paper_status()
+
+    def trade(self, side, qty, price=None, *, account=None, reason="manual", time=None):
+        if side not in ("buy","sell","short","cover") or int(qty)!=qty or qty<=0:
+            raise ValueError("Use buy, sell, short or cover with positive whole shares")
+        a = self.account() if account is None else account
+        price = float(self.frame.close.iloc[-1] if price is None else price)
+        if price<=0 or not math.isfinite(price):
+            raise ValueError("Invalid price")
+        time = self.frame.index[-1] if time is None else time
+        forced = self._advance(a)
+        if not forced:
+            pos = a["positions"].get(self.symbol)
+            if pos and pos["shares"]:
+                pos["mark"] = price
+                forced = self._liquidate(a,time,"order")
+        result = forced or self._fill(a,self.symbol,side,int(qty),price,reason,time)
+        data.save(self.account_file,a)
+        return result
+
     def step(self, name, qty=1):
-        """One paper decision per symbol/strategy/newest open."""
+        """Act once at the latest open, then mark and finance at the close."""
+        if int(qty)!=qty or qty<=0:
+            raise ValueError("Use positive whole shares")
         sig = self.signals(name).iloc[-2]
         a = self.account()
         key = self.symbol+"|"+name
         now = self.frame.index[-1]
         if key in a["seen"] and pd.Timestamp(a["seen"][key])>=now:
             return "Already processed this bar"
+        forced = self._advance(a,before_open=True)
+        pos = a["positions"].get(self.symbol,{})
+        held = pos.get("shares",0)
+        price = float(self.frame.open.iloc[-1])
+        if held and pos.get("asof")==str(now):
+            return "Already marked this bar"
         a["seen"][key] = str(now)
-        held = a["positions"].get(self.symbol,{}).get("shares",0)
-        side = "sell" if sig.sell and held else "buy" if sig.buy and not held and not sig.sell else None
-        if side:
-            return self.trade(side,held or qty,float(self.frame.open.iloc[-1]),account=a,reason=name)
+        if held:
+            pos["mark"] = price
+            forced = self._liquidate(a,now,"open")
+        result = forced
+        if not forced:
+            side = action(held,*(sig.get(k,False) for k in ("buy","sell","short","cover")))
+            if side:
+                result = self._fill(a,self.symbol,side,abs(held) or int(qty),price,name,now)
+            result = self._settle(a,now,float(self.frame.close.iloc[-1])) or result
         data.save(self.account_file,a)
-        return "Hold"
+        return result or "Hold"

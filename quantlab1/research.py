@@ -1,4 +1,4 @@
-"""Long-only execution, risk and resampling. Rates are decimal unless marked bps."""
+"""Execution, risk and resampling for cash and margin accounts."""
 from bisect import bisect_left
 from dataclasses import dataclass, field
 import math
@@ -11,12 +11,21 @@ from core.indicators import _engine
 
 @dataclass(frozen=True)
 class Costs:
+    """Fee in cash, three execution rates in bps, financing and maintenance as fractions."""
     fee: float = 0
     slippage: float = 0
     spread: float = 0
     commission: float = 0
+    interest: float = 0
+    borrow: float = 0
+    leverage: float = 1
+    maintenance: float = .25
 
     def __post_init__(self):
+        if not math.isfinite(self.leverage) or self.leverage < 1:
+            raise ValueError("Leverage must be at least 1. Use leverage 1 for unlevered trades.")
+        if not 0 < self.maintenance <= 1:
+            raise ValueError("Maintenance must be above 0% and at most 100%. Try margin maintenance 25%.")
         if any(not math.isfinite(v) or v < 0 for v in vars(self).values()) or self.rate >= 1:
             raise ValueError("Use nonnegative costs below 100% per side")
 
@@ -27,22 +36,41 @@ class Costs:
     def charge(self, value):
         return self.fee + value*self.rate if value else 0
 
+    @property
+    def initial(self):
+        return max(1/self.leverage, self.maintenance)
+
     def capacity(self, cash, price):
-        return max(0,math.floor((cash-self.fee)/(price*(1+self.rate))))
+        return max(0,math.floor((cash-self.fee)/(price*(self.initial+self.rate))))
+
+    def financing(self, debit, short_value, periods):
+        return (max(0, debit)*self.interest/periods, short_value*self.borrow/periods)
+
+    def breached(self, equity, gross):
+        return gross > 0 and equity < self.maintenance*gross and not math.isclose(
+            equity, self.maintenance*gross, rel_tol=1e-14)
+
+    def __str__(self):
+        return (f"Fee {self.fee:g}, slippage {self.slippage/100:g}%, spread {self.spread/100:g}%, "
+                f"commission {self.commission/100:g}%, interest {100*self.interest:g}%/yr, "
+                f"borrow {100*self.borrow:g}%/yr, leverage {self.leverage:g}x, "
+                f"maintenance {100*self.maintenance:g}%")
 
 
-def sizing(cash, budget, entry, stop, target, costs=Costs()):
+def sizing(cash, budget, entry, stop, target, costs=Costs(), *, short=False):
     if not (all(map(math.isfinite,(cash,budget,entry,stop,target)))
-            and cash>0 and budget>0 and 0<stop<entry<target):
+            and cash>0 and budget>0 and (0<target<entry<stop if short else 0<stop<entry<target)):
+        if short:
+            raise ValueError("Short plan requires positive cash and loss budget and 0 < target < entry < stop")
         raise ValueError("Long plan requires cash, loss budget and 0 < stop < entry < target")
-    per = entry-stop + (entry+stop)*costs.rate
+    per = abs(entry-stop) + (entry+stop)*costs.rate
     qty = max(0,min(costs.capacity(cash,entry), math.floor((budget-2*costs.fee)/per)))
     loss = qty*per + (2*costs.fee if qty else 0)
     expense = costs.charge(qty*entry)+costs.charge(qty*target)
-    gain = qty*(target-entry)-expense
-    return {"shares":qty, "entry debit":entry*qty+costs.charge(entry*qty),
+    gain = qty*abs(target-entry)-expense
+    return {"shares":qty, ("entry credit" if short else "entry debit"):entry*qty+(-1 if short else 1)*costs.charge(entry*qty),
             "planned loss":loss, "target profit":gain, "target costs":expense,
-            "gross reward/risk":(target-entry)/(entry-stop), "net reward/risk":gain/loss if loss else None}
+            "gross reward/risk":abs(target-entry)/abs(entry-stop), "net reward/risk":gain/loss if loss else None}
 
 
 def statistics(bars, other=None, periods=252, lag=1, weight=.5):
@@ -133,33 +161,114 @@ def execute(opening, close, decisions, cash, costs, qty=None, *, lo=0, hi=None, 
     return 100*((balance + held*close[last])/cash-1)
 
 
+def action(held, buy, sell, short, cover):
+    """Exit first. A conflicting pair of entries leaves a flat account flat."""
+    if held > 0:
+        return "sell" if sell else None
+    if held < 0:
+        return "cover" if cover else None
+    long_entry, short_entry = buy and not sell, short and not cover
+    if long_entry != short_entry:
+        return "buy" if long_entry else "short"
+
+
+def directions(signal):
+    """Return four masks in execution order. Two-column SDK signals remain valid."""
+    sample = next(iter(signal.values())) if isinstance(signal,dict) else signal.iloc[:,0]
+    empty = np.zeros(sample.shape,dtype=bool)
+    return tuple(np.asarray(signal[k],dtype=bool) if k in signal else empty
+                 for k in ("buy","sell","short","cover"))
+
+
+def simulate(opening, close, masks, cash, costs, periods, qty=None, *, lo=0, hi=None, record=None):
+    """Next-open execution with one signed position and per-bar financing."""
+    buy, sell, short, cover = masks
+    balance, shares, basis = cash, 0, 0.
+    paid = interest = borrow = 0.
+    def fill(i, price, side, size, reason):
+        nonlocal balance, shares, basis, paid
+        change = size if side in ("buy","cover") else -size
+        fee = costs.charge(size*price)
+        debit = change*price + fee
+        balance -= debit
+        paid += fee
+        profit = -debit-basis if shares else None
+        shares += change
+        basis = debit if shares else 0.
+        if record is not None:
+            record[0].append((i,side,size,price,fee,profit,reason,interest,borrow))
+
+    for i in range(lo+1,len(close) if hi is None else hi):
+        price = opening[i]
+        if shares and costs.breached(balance+shares*price,abs(shares)*price):
+            fill(i,price,"sell" if shares>0 else "cover",abs(shares),"margin open")
+        else:
+            side = action(shares,buy[i-1],sell[i-1],short[i-1],cover[i-1])
+            if side:
+                size = abs(shares) or costs.capacity(balance,price)
+                if qty is not None:
+                    size = min(size,qty)
+                if size:
+                    fill(i,price,side,size,"signal")
+        mark = close[i]
+        if shares:
+            loan, stock = costs.financing(-balance if shares>0 else 0,max(0,-shares)*mark,periods)
+            balance -= loan+stock
+            basis += loan+stock
+            paid += loan+stock
+            interest += loan
+            borrow += stock
+            if costs.breached(balance+shares*mark,abs(shares)*mark):
+                fill(i,mark,"sell" if shares>0 else "cover",abs(shares),"margin close")
+        if record is not None:
+            record[1][:,i] = balance+shares*mark, paid, shares, interest, borrow
+    return 100*((balance+shares*close[(hi or len(close))-1])/cash-1)
+
+
 def replay(bars, signal, cash=10000, costs=Costs(), periods=252, qty=None):
-    """Signal observed at close i, execution at open i+1, final position marked to close."""
+    """Observe at the close, fill at the next open and mark at the final close."""
     _validate(cash, periods, len(bars), qty)
     if not signal.index.equals(bars.index):
         raise ValueError("Align signals with bars")
+    if not ({"buy","sell"} <= set(signal) or {"short","cover"} <= set(signal)):
+        raise ValueError("Supply buy and sell or short and cover signals")
+    for entry,exit_side in (("buy","sell"),("short","cover")):
+        if (entry in signal)!=(exit_side in signal):
+            raise ValueError(f"Supply both {entry} and {exit_side} signals")
     opening,close = bars.open.to_numpy(),bars.close.to_numpy()
-    ledger, fills, profits = [], [], []
-    execute(opening,close,orders(signal.buy,signal.sell),cash,costs,qty,ledger=ledger)
-    equity, charges, exposure = np.zeros((3,len(bars)))
+    margin = costs.leverage>1 or "short" in signal
+    ledger = []
+    history = np.zeros((5,len(bars)))
+    equity, charges, positions, interest, borrow = history
     equity.fill(cash)
-    paid, held = 0, 0
-    for j, (i, side, shares, price, fee, profit, balance) in enumerate(ledger):
-        stop = ledger[j+1][0] if j+1 < len(ledger) else len(close)
-        held = shares if side=="buy" else 0
-        paid += fee
-        equity[i:stop] = balance + held*close[i:stop]
-        charges[i:stop] = paid
-        exposure[i:stop] = held>0
+    if margin:
+        simulate(opening,close,directions(signal),cash,costs,periods,qty,record=(ledger,history))
+    else:
+        trades = []
+        execute(opening,close,orders(signal.buy,signal.sell),cash,costs,qty,ledger=trades)
+        paid = 0
+        for j,(i,side,shares,price,fee,profit,balance) in enumerate(trades):
+            stop = trades[j+1][0] if j+1 < len(trades) else len(close)
+            held = shares if side=="buy" else 0
+            paid += fee
+            equity[i:stop] = balance + held*close[i:stop]
+            charges[i:stop] = paid
+            positions[i:stop] = held
+            ledger.append((i,side,shares,price,fee,profit,"signal",0.,0.))
+    closed = {"sell":[], "cover":[]}
+    profits, fills = [], []
+    for i,side,shares,price,fee,profit,reason,loan,stock in ledger:
         if profit is not None:
             profits.append(profit)
-        fills.append((bars.index[i],side,shares,price,fee,profit))
-    # Both start in cash on the first signal date, with first possible fill on bar two.
-    count = costs.capacity(cash,opening[1])
+            closed[side].append(profit)
+        fills.append((bars.index[i],side,shares,price,fee,profit,reason,loan,stock))
+    paid, held = charges[-1], int(positions[-1])
+    # The comparison always invests unlevered cash on the first eligible open.
+    count = max(0,math.floor((cash-costs.fee)/(opening[1]*(1+costs.rate))))
     benchmark = cash + count*(close-opening[1])-costs.charge(count*opening[1])
     benchmark[0] = cash
     net = pd.Series(equity,index=bars.index)
-    ret = net.pct_change().dropna()
+    ret = net.pct_change().where(net.shift()>0).dropna()
     dd = net/net.cummax()-1
     volatility = ret.std()
     metrics = {"Capital":cash,"Final equity":net.iloc[-1],"Net return %":100*(net.iloc[-1]/cash-1),
@@ -170,14 +279,29 @@ def replay(bars, signal, cash=10000, costs=Costs(), periods=252, qty=None):
                "Annual vol %":volatility*np.sqrt(periods)*100, "Round trips":len(profits),
                "Win %":100*np.mean(np.array(profits)>0) if profits else None,
                "Expectancy / trade":np.mean(profits) if profits else None,
-               "Exposure %":exposure.mean()*100,"Open shares":held}
+               "Exposure %":np.mean(positions!=0)*100,"Open shares":held}
+    series = {"Costs":charges}
+    if margin:
+        metrics.update({"Trading costs":sum(row[4] for row in fills),
+                        "Margin interest":interest[-1],"Borrow fees":borrow[-1],
+                        "Liquidations":sum(row[6]!="signal" for row in fills)})
+        for label,side,sign in (("Long","sell",1),("Short","cover",-1)):
+            pnl = closed[side]
+            metrics[label+" trades"] = len(pnl)
+            metrics[label+" win %"] = 100*np.mean(np.asarray(pnl)>0) if pnl else None
+            metrics[label+" realized P&L"] = sum(pnl)
+            metrics[label+" exposure %"] = np.mean(positions*sign>0)*100
+        series.update(Interest=interest,Borrow=borrow)
     panels = [panel("Equity",{"Net":net,"Buy & hold":benchmark,"Gross":equity+charges}),
               panel("Drawdown (%)",{"Loss":100*dd}),panel("Closed trade P&L",{"Net":profits},"bar"),
-              panel("Cumulative costs",{"Costs":pd.Series(charges,index=bars.index)})]
-    table = pd.DataFrame(fills,columns=["time","side","shares","price","cost","net_pnl"])
+              panel("Cumulative costs",pd.DataFrame(series,index=bars.index))]
+    table = pd.DataFrame(fills,columns=["time","side","shares","price","cost","net_pnl","reason",
+                                       "cumulative_interest","cumulative_borrow"])
+    if not margin:
+        table = table.iloc[:,:6]
     return Report("Backtest",metrics,panels,table,
-                  f"{bars.index[0]} to {bars.index[-1]} | Next open, long only, marked at final close. "
-                  f"Hold enters on bar 2. {periods} bars/year. {costs}")
+                  f"{bars.index[0]} to {bars.index[-1]} | Next open, marked at final close. "
+                  f"Unlevered hold enters on bar 2. {periods} bars/year. {costs}")
 
 
 def dimensions(paths, steps):

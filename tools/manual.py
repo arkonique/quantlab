@@ -74,6 +74,7 @@ plan = ["Contents",*titles,"Indicator directory"]
 for key, (title,_,_) in categories.items():
     plan += [title]*len(pages[key])
 plan.extend(appendix)
+assert not set(titles).intersection(appendix), "Guide and command headings must have distinct link targets"
 dest = {title:plan.index(title)+1 for title in set(plan)}
 out = ROOT/"quantlab1/QuantLab1-Manual.pdf"
 buffer = BytesIO()
@@ -214,7 +215,7 @@ for number,title in [*[(str(i),t) for i,t in enumerate(titles,1)], ("A","Indicat
     line(48,y+5,number,11,bold,muted)
     link(89,y+5,"Command reference" if number=="B" else title,title,11.4)
     line(535,y+5,str(dest[title]),11,bold)
-    y += 28
+    y += min(28,530//(len(titles)+2))
 y += 10
 para("Chapters 1 and 2 use simulated prices and require no data subscription. The script in chapter 2 supplies the strategy used in the backtest and resampling examples. The examples directory in the setup archive contains the market, order book and trade files.")
 for index,(title,content) in enumerate(chapters,1):
@@ -304,10 +305,11 @@ for i,(title,entries) in enumerate(groups.items(),1):
     start(title,f"B.{i}","Command reference",root="Appendix B. Command reference" if i==1 else None)
     if i==1:
         para("At the `quantlab>>` prompt, enter a command or its shortcut. For example, `sl 95` means `add stoploss 95`. Capital letters stand for arguments. Brackets enclose optional arguments. A vertical bar separates alternatives.")
+        count = math.ceil(len(appendix)/2)
         for j,category in enumerate(appendix):
-            x = 48+261*(j//4)
-            link(x,y+17*(j%4),f"B.{j+1}   {category}",category,10.3,bold,x+255)
-        y += 78
+            x = 48+261*(j//count)
+            link(x,y+17*(j%count),f"B.{j+1}   {category}",category,10.3,bold,x+255)
+        y += 17*count+10
         heading("B.1   "+title)
     line(48,y,"Short",10,bold,muted)
     line(108,y,"Syntax",10,bold,muted)
@@ -329,10 +331,13 @@ for i,(title,entries) in enumerate(groups.items(),1):
     if i==3:
         y += 17
         para("After `add resistance 116 ceiling`, refer to the level as `ceiling`. Reusing the name moves the line.")
-    if i==6:
+    if title=="Costs and margin":
+        y += 22
+        para("Write rates with a % sign or a bps suffix. A bare rate triggers a warning. For example, `interest 6` means 6%. In positional `costs` commands only, bare slippage, spread and commission are basis points. Older Monte Carlo and risk inputs retain their fractional units.")
+    if title=="Risk and testing":
         y += 24
         para("Argument order differs between bootstrap and blockboot. The third argument of bootstrap is the block length. The first argument of blockboot is the block length.")
-    if i==7:
+    if title=="Charts and files":
         y += 24
         heading("File formats")
         table([("Chart","HTML, PDF, PNG or JPG. The HTML snapshot contains the interactive chart."),

@@ -277,7 +277,7 @@ def condition(expr, frame, levels, aliases=None, variables=None):
 
 def signals(rules, frame, levels, aliases, variables=None):
     result = {}
-    for side in ("buy","sell"):
+    for side in rules:
         if not rules.get(side):
             raise ValueError(f"Add a {side} rule")
         for index,expr in enumerate(rules[side]):

@@ -75,30 +75,52 @@ GROUPS = {
         Entry("vp", "profile [LOW HIGH] [BINS] [panel=vl|vr]", "Plot volume at price. Defaults to 24 rows on the right. Use vl for the left."),
         Entry("pc", "poc [LOW HIGH] [BINS]", "Draw the point of control. With no arguments, copy the current profile settings."),
     ],
-    "Strategies and paper trading": [
-        Entry("s", "strategy NAME", "Begin a long-only strategy definition."),
+    "Strategy rules": [
+        Entry("s", "strategy NAME", "Begin a long, short or two-sided strategy."),
         Entry("ss", "start strategy NAME", "Equivalent to strategy NAME."),
-        Entry("b", "buy if EXPR", "Add an entry condition. Any true entry condition produces a buy signal."),
-        Entry("x", "sell if EXPR", "Add an exit condition. A sell signal takes precedence when both sides are true."),
+        Entry("b", "buy if EXPR", "Open a long position when flat. Multiple buy rules are alternatives."),
+        Entry("x", "sell if EXPR", "Close a long position. Exits take priority over entries."),
+        Entry("lo", "long if EXPR", "Equivalent to buy if EXPR."),
+        Entry("xl", "exit long if EXPR", "Equivalent to sell if EXPR."),
+        Entry("sn", "short if EXPR", "Sell short when flat. Conflicting entries leave the account flat."),
+        Entry("cv", "cover if EXPR", "Buy back the entire short position. Also accepts exit short if EXPR."),
         Entry("e", "end [NAME]", "Validate the rules and save the strategy in this session."),
         Entry("cx", "cancel", "Discard the unfinished strategy definition."),
         Entry("sr", "strategies", "List saved strategies and their conditions."),
-        Entry("g", "signals NAME [N]", "Display buy and sell signals for the last N bars (default 5)."),
+        Entry("g", "signals NAME [N]", "Display strategy signals for the last N bars (default 5)."),
+    ],
+    "Paper orders and account": [
         Entry("pp", "paper", "Show simulated cash, positions, cost basis and unrealized profit or loss."),
         Entry("ps", "paper status", "Equivalent to paper."),
         Entry("pb", "paper buy QTY [PRICE]", "Buy whole shares at PRICE or the latest close, including configured costs."),
         Entry("px", "paper sell QTY [PRICE]", "Sell held shares at PRICE or the latest close, deducting configured costs."),
-        Entry("pn", "paper step NAME [QTY]", "Apply the preceding signal once at the latest open. Buy QTY shares (default 1) or sell the position."),
+        Entry("pj", "paper short QTY [PRICE]", "Sell borrowed shares at PRICE or the latest close."),
+        Entry("pk", "paper cover QTY [PRICE]", "Buy back up to the number of shares short."),
+        Entry("mk", "paper mark", "Process new bars for the current symbol, including financing and margin calls."),
+        Entry("pn", "paper step NAME [QTY]", "Apply the preceding signal at the latest open. QTY defaults to one share. Exits close the position."),
         Entry("ph", "paper history [N]", "List the last N simulated fills (default 10), including costs and realized results."),
         Entry("pr", "paper reset CASH confirm", "Delete positions and trade history and set the account balance to CASH."),
     ],
-    "Costs, risk and testing": [
-        Entry("co", "costs [FEE SLIP SPREAD [COMMISSION]]", "Show or set the fixed fee per order, slippage, full spread and optional commission. Rates are in basis points."),
-        Entry("ri", "risk CASH BUDGET ENTRY STOP TARGET", "Calculate the largest whole-share purchase within CASH and the planned loss BUDGET."),
-        Entry("vo", "risk vol DOLLAR_SD ANNUAL_VOL", "Divide a dollar volatility target by annual volatility expressed as a fraction."),
-        Entry("st", "risk stress QTY PRICE GAP", "Estimate the result of a price gap including both fills. GAP is a fractional change."),
+    "Costs and margin": [
+        Entry("co", "costs [FEE SLIP SPREAD [COMMISSION [INTEREST [BORROW]]]]", "Use % for rates. Bare execution rates retain basis points. Use named settings for leverage and margin."),
+        Entry("co", "costs NAME=VALUE [NAME=VALUE ...]", "Update any settings together, e.g. costs fee=1 interest=6% leverage=2."),
+        Entry("cr", "costs reset", "Restore zero costs, 1x leverage and 25% maintenance."),
+        Entry("fe", "fee [AMOUNT]", "Fixed cash cost per fill, e.g. fee 1.50."),
+        Entry("si", "slippage [RATE]", "One-way execution cost, e.g. slippage 0.02% or slippage 2bps."),
+        Entry("sd", "spread [RATE]", "Full bid-ask spread, e.g. spread 0.04%. Each fill pays half."),
+        Entry("cm", "commission [RATE]", "Proportional commission on each fill, e.g. commission 0.1%."),
+        Entry("ir", "interest [RATE]", "Annual interest on borrowed cash, e.g. interest 6%."),
+        Entry("bo", "borrow [RATE]", "Annual stock loan fee on the current short value, e.g. borrow 2%."),
+        Entry("le", "leverage [MULTIPLE]", "Set the buying power limit, e.g. leverage 3. Maintenance also limits entry size."),
+        Entry("mg", "margin maintenance [RATE]", "Liquidate when equity falls below this fraction of gross exposure, e.g. 25%."),
+    ],
+    "Risk and testing": [
+        Entry("ri", "risk CASH BUDGET ENTRY STOP TARGET", "Size a long. BUDGET is cash or a percentage of starting cash. Excludes carrying costs."),
+        Entry("rk", "risk short CASH BUDGET ENTRY STOP TARGET", "Size a short with a stop above entry and a target below it. Excludes carrying costs."),
+        Entry("vo", "risk vol DOLLAR_SD ANNUAL_VOL", "Divide a dollar volatility target by annual volatility, e.g. 20%."),
+        Entry("st", "risk stress QTY PRICE GAP", "Estimate the result of a price gap including both fills. Use a signed GAP such as -12%."),
         Entry("bt", "backtest NAME [CASH] [QTY]", "Simulate next-open fills. CASH defaults to 10,000. QTY limits shares per purchase."),
-        Entry("mc", "montecarlo MEAN VOL [PATHS STEPS START SEED]", "Generate price paths from annual drift and volatility, both expressed as fractions."),
+        Entry("mc", "montecarlo MEAN VOL [PATHS STEPS START SEED]", "Generate price paths from annual drift and volatility, e.g. 8% and 20%."),
         Entry("ml", "montecarlo log MEAN SD [PATHS STEPS START SEED]", "Generate paths from the mean and standard deviation of one bar's log return."),
         Entry("bs", "bootstrap [PATHS STEPS BLOCK SEED]", "Draw returns with replacement. BLOCK defaults to 1. Longer blocks wrap at the end."),
         Entry("bl", "blockboot [BLOCK PATHS STEPS SEED] [METHOD]", "Resample consecutive returns. BLOCK defaults to 5. METHOD is moving (default) or circular."),
@@ -122,7 +144,7 @@ GROUPS = {
 # Keep earlier spellings usable in scripts and help lookups.
 LEGACY = {"let":"define", "?":"help", "quit":"exit", "ls":"list", "req":"request",
           "boot":"bootstrap", "bboot":"blockboot", "perm":"permutation", "dashboard":"report",
-          "ch":"chart"}
+          "ch":"chart", "cost":"costs", "maintenance":"margin maintenance"}
 SHORTCUTS = {}
 for rows in GROUPS.values():
     for entry in rows:
@@ -136,8 +158,13 @@ COMMANDS = sorted({cmd.split()[0] for cmd in ALIASES.values()} | set(ALIASES))
 def expand(word, args):
     """Expand only the command position, leaving names, expressions and paths alone."""
     cmd, *prefix = ALIASES.get(word, word).split()
-    if prefix == ["if"] and args and args[0].lower() == "if":
-        prefix = []
+    if prefix and prefix[-1]=="if" and args and args[0].lower()=="if":
+        prefix.pop()
+    if cmd=="long":
+        cmd = "buy"
+    if cmd=="exit" and (prefix or args) and (prefix or args)[0].lower() in ("long","short"):
+        direction,*args = prefix+args
+        cmd,prefix = ("sell" if direction.lower()=="long" else "cover"),[]
     return cmd, prefix + args
 
 

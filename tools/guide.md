@@ -56,7 +56,7 @@ Save the following commands in a UTF-8 text file named `trend.ql1`. The strategy
         sell if ema5 < ema20 or close < stoploss
     end
 
-    costs 1 2 4
+    costs 1 0.02% 0.04%
     backtest trend 10000
     report trend.html
 
@@ -256,19 +256,19 @@ Multiple conditions on the same side are alternatives. Either sell line above ca
 
 ## Cost per fill
 
-    costs 1 2 4
+    costs 1 0.02% 0.04%
 
-The arguments specify a fixed fee of $1 per order, slippage of 2 basis points and a full bid-ask spread of 4 basis points. An optional fourth argument specifies commission in basis points. One basis point is 0.01%.
+The first argument is a $1 fee. The next two set slippage and the full spread. The optional fourth rate sets commission. For older scripts, bare execution rates in this form still mean basis points. One basis point is 0.01%.
 
-QuantLab charges half the spread on each side of a trade. With these settings each fill costs $1 plus 0.0004 times the value traded. The command `costs` with no arguments displays the current settings.
+QuantLab charges half the spread on each side of a trade. With these settings each fill costs $1 plus 0.0004 times the value traded. Use `costs` to display the current settings.
 
 ## Sizing a long position
 
 For an entry at $56, a stop at $52 and a target of $64, the loss at the stop is $4 per share before costs. The following calculations use $3,000 in cash and a planned loss limit of $30.
 
-    costs 0 0 0
+    costs reset
     risk 3000 30 56 52 64
-    costs 1 2 4
+    costs 1 0.02% 0.04%
     risk 3000 30 56 52 64
 
 Shares before costs | Seven shares cost $392. A sale at $52 loses $28. Eight shares would lose $32.
@@ -281,8 +281,8 @@ Six shares satisfy both limits, assuming an exit at $52. A strategy that tests t
 
 ## Price gaps and volatility
 
-    risk stress 10 56 -0.12
-    risk vol 300 0.20
+    risk stress 10 56 -12%
+    risk vol 300 20%
 
 A 12% drop from $56 produces an exit at $49.28. Ten shares lose $69.62 including both fills. The second command calculates position value from a dollar standard deviation. At 20% annual volatility, $1,500 of exposure corresponds to a standard deviation of $300 per year.
 
@@ -292,7 +292,7 @@ A 12% drop from $56 produces an exit at $49.28. Ten shares lose $69.62 including
 
 Start with `quantlab trend.ql1`. The following commands reproduce its backtest and export the fill history.
 
-    costs 1 2 4
+    costs 1 0.02% 0.04%
     backtest trend 10000
     report trend.html
     report fills.csv
@@ -317,13 +317,79 @@ The command `report` opens the last result. Each test also writes an HTML file i
 
 HTML displays the first 200 detail rows. CSV contains the full table. PDF, PNG and JPG contain the metrics and charts.
 
+# Long and short positions
+
+Start a new session with `quantlab examples/margin.ql1` from the extracted setup directory. The script trades a simulated series in both directions. These are the rules and the final command in the file.
+
+    strategy reversal
+        long if rsi14 < 30
+        short if rsi14 > 70
+        exit long if rsi14 > 50
+        cover if rsi14 < 50
+    end
+    backtest reversal 10000
+
+When RSI exceeds 70 and the account is flat, the strategy sells borrowed shares at the next open. A subsequent close with RSI below 50 triggers a purchase to return those shares. The difference between the sale and purchase prices, less trading and borrowing costs, is the realized result.
+
+## How the rules interact
+
+`long` and `exit long` are synonyms for `buy` and `sell`. A short-only strategy needs just `short` and `cover`. Each direction needs its own exit. A sell rule cannot open a short.
+
+With a position open, only its exit can trade. A reversal therefore needs another entry signal after the exit. When flat, the exit condition for each direction cancels its entry. If both entries remain true, the account stays flat.
+
+## Reading the report
+
+For the 320 simulated bars in the script, the initial $10,000 becomes $11,845.21. The comparison invests the same cash without leverage. Its return is 13.13% over the same dates.
+
+Long positions | Two completed trades earned $344.90 after costs.
+Short positions | Three completed trades earned $2,105.85 after costs.
+Open shares | -332 denotes a short still open at the final close. Its marked value affects equity and return. It has no realized result yet.
+Total costs | $182.32 in trading costs, $165.52 in margin interest and $147.86 in stock loan fees.
+
+## Sizing a short
+
+    risk short 3000 1% 56 60 48
+
+The loss budget is $30. A short entered at $56 loses $4 per share at the $60 stop before costs. The target is $48. Sizing includes both fills and excludes financing because the holding period is unknown.
+
+# Margin and financing
+
+A new session starts with 1x leverage, 25% maintenance and zero costs. The following commands set the terms used in `examples/margin.ql1`.
+
+    periods 252
+    leverage 3
+    margin maintenance 25%
+    interest 6%
+    borrow 2%
+    fee 1
+    slippage 0.02%
+    spread 0.04%
+    commission 0.01%
+
+`costs` displays all settings. Change any one term or set several together, for example `costs interest=6% borrow=2% leverage=3`. Use `costs reset` to restore the defaults. The settings apply to subsequent tests and paper orders in this session.
+
+## Entry and maintenance
+
+At 3x leverage, $1 of equity supports up to $3 of gross exposure before costs. QuantLab reserves the entry fee and the greater of one third of the position value or the maintenance requirement. Quantities are whole shares. Short sale proceeds increase cash, while the shares owed reduce equity.
+
+At the open and close, QuantLab compares equity with the maintenance rate times the absolute market value of the positions. A shortfall closes the account's positions at the checked prices, including exit costs. The fill history records the reason. The model does not check intrabar highs or lows. A gap can leave negative equity.
+
+With $1,000 and no fees, a 30-share purchase at $100 borrows $2,000. At $80 the position is worth $2,400. Equity is $400 before interest, below the $600 requirement at 25%, so QuantLab sells all 30 shares.
+
+## Financing per bar
+
+Interest | Multiply the outstanding cash loan by the annual interest rate and divide by periods per year. At 6% over 252 bars, a $2,000 loan costs about $0.48 for the first bar.
+Borrow | Multiply the short position's value at the close by the annual borrow rate and divide by periods per year. At 2%, 100 shares closing at $50 cost about $0.40 for that bar.
+
+Charges apply at each held close, including the entry bar. No charge accrues for a position closed at the open. Set `periods` to match the bar interval. The model uses one period per bar, regardless of calendar gaps.
+
 # Simulation and resampling
 
 ## Monte Carlo simulation
 
     demo 320 42
     periods 252
-    montecarlo 0.08 0.20 1000 252 100 42
+    montecarlo 8% 20% 1000 252 100 42
 
 The first two arguments are annual drift and annual volatility. The remaining arguments specify 1,000 paths, 252 steps per path, an initial price of 100 and a random seed of 42. These four values are also the defaults.
 
@@ -335,7 +401,7 @@ Loss frequency | 389 of the 1,000 paths ended below the starting price of 100.
 
 To supply a mean and standard deviation for one bar's log return directly, use the `log` form. The example below uses 0.00025 and 0.012 per bar.
 
-    montecarlo log 0.00025 0.012 1000 252 100 42
+    montecarlo log 0.025% 1.2% 1000 252 100 42
 
 ## Bootstrap samples
 
@@ -385,9 +451,7 @@ Each row in `folds.csv` identifies the test dates, the selected rule, its traini
 
 ## Account location
 
-QuantLab stores paper trades in `paper.json` in the state directory. The balance and holdings persist across sessions. Strategies share one account. Paper orders remain local.
-
-For an independent account, start QuantLab from the operating system terminal with a new directory.
+All strategies share the local account in `paper.json`. Holdings persist across sessions. Reapply your cost settings when you restart. To practice with a separate account, run this in a terminal.
 
     quantlab --home "paper-practice"
 
@@ -396,7 +460,7 @@ For an independent account, start QuantLab from the operating system terminal wi
 A new account holds $10,000 in cash. Omit the price on a manual order to use the latest close.
 
     demo
-    costs 1 2 4
+    costs 1 0.02% 0.04%
     paper buy 10 56
     paper sell 4 58
     paper history
@@ -406,18 +470,20 @@ Purchase | The cost of ten shares at $56 is $560 plus $1.224 in charges.
 Sale | Four shares at $58 bring in $232 less $1.0928 in charges.
 Cash balance | $10,000 - $561.224 + $230.9072 = $9,669.68 after rounding.
 Realized result | The sale releases four tenths of the original cost. Net proceeds less $224.4896 give a profit of $6.42.
-Open position | Six shares remain with a total cost basis of $336.73. The latest loaded close determines their market value.
+Open position | Six shares remain with a total cost basis of $336.73. Use `paper mark` after loading new prices.
 
 ## Strategy fills
 
-In a session with `trend.ql1` loaded, the following commands process one decision and display the last five fills in that session's account.
+With `trend.ql1` loaded, process one decision and review the last five fills.
 
     paper step trend 5
     paper history 5
 
-The preceding signal determines whether to buy five shares or sell the holding at the latest open. Repeating the step for the same strategy, symbol and bar has no effect.
+At the latest open the previous signal can buy five shares or sell the holding. Repeating the step has no effect.
 
-On a provider or file history, `watch 30 trend 5` runs a step after each refresh. If several bars arrive between polls, only the newest open is processed. Press Ctrl+C to stop.
+Use `paper short 5` to open a short and `paper cover 2` to buy back two shares. Close the holding before changing direction.
+
+`paper mark` processes new bars for the active symbol. A step also processes financing and maintenance, but acts on signals only at the latest open. Other symbols retain their last marks. Use `watch 30 trend 5` for automatic steps. Press Ctrl+C to stop.
 
 # Quotes, books and trades
 

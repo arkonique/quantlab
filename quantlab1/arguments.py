@@ -7,18 +7,21 @@ class Problem(ValueError):
         self.hint, self.token, self.index, self.topic = hint, token, index, topic
 
 
+COST_FIELDS = ("fee","slippage","spread","commission","interest","borrow","leverage","maintenance")
+
 _BOUNDS = {
+    **dict.fromkeys(COST_FIELDS,(0,1)), "margin":(0,2),
     **dict.fromkeys("exit manual setup paths list refresh sources request show clear cancel strategies ascii unicode browser".split(), (0,0)),
     **dict.fromkeys("run undef use periods strategy".split(), (1,1)),
     **dict.fromkeys("vars print returns report".split(), (0,1)),
     "indicators":(0,20), "profile":(0,6), "poc":(0,6),
     "demo":(0,2), "ticker":(1,4), "load":(2,2), "watch":(0,3),
     "remove":(1,2), "signals":(1,2), "start":(2,2), "end":(0,2),
-    "stats":(0,3), "costs":(0,4), "sweep":(2,2), "quote":(0,2),
+    "stats":(0,3), "costs":(0,8), "sweep":(2,2), "quote":(0,2),
     "tape":(0,2), "book":(0,3), "output":(2,2), "chart":(0,2),
     "backtest":(1,3), "bootstrap":(0,4), "permutation":(1,5), "walk":(3,100),
 }
-_PAPER = {"status":(1,1),"history":(1,2),"step":(2,3),"buy":(2,3),"sell":(2,3),"reset":(3,3)}
+_PAPER = {"status":(1,1),"history":(1,2),"step":(2,3),"buy":(2,3),"sell":(2,3),"short":(2,3),"cover":(2,3),"mark":(1,1),"reset":(3,3)}
 
 
 def check(cmd,a,sub):
@@ -26,7 +29,7 @@ def check(cmd,a,sub):
     bounds = _BOUNDS.get(cmd)
     if cmd=="paper" and a:
         if sub not in _PAPER:
-            raise Problem(f"Unknown paper action '{sub}'", "Choose status, history, buy, sell, step or reset.",sub)
+            raise Problem(f"Unknown paper action '{sub}'", "Choose status, history, buy, sell, short, cover, step, mark or reset.",sub)
         topic = "paper "+sub
         if sub=="reset" and (len(a)!=3 or a[-1]!="confirm"):
             raise Problem("Paper reset requires a cash amount and explicit confirmation",
@@ -36,21 +39,21 @@ def check(cmd,a,sub):
     elif cmd=="output" and sub.lstrip("-") in ("chart","dataframe"):
         topic = "output --"+sub.lstrip("-")
     elif cmd=="risk":
-        n = {"stress":4,"vol":3}.get(sub,5)
+        n = {"stress":4,"vol":3,"short":6}.get(sub,5)
         if n!=5:
             topic += " "+sub
         bounds = n,n
-    elif cmd=="costs" and a:
+    elif cmd=="costs" and a and sub!="reset" and "=" not in sub and sub not in COST_FIELDS:
         if len(a)<3:
             missing = "slippage and spread" if len(a)==1 else "spread"
             raise Problem(f"Missing {missing} in 'costs'","Try 'costs 1 2 4' for a flat fee of 1, slippage of 2 bps and a full spread of 4 bps.",index=len(a))
-        bounds = 3,4
+        bounds = 3,6
     elif cmd in ("add","indicator"):
         if not a:
             raise Problem("Missing indicator or level", "Try 'a ema20' or list the choices with 'il'.",index=0)
         if a[-1].lower()=="as" and len(a)>1:
             raise Problem("Missing column name after 'as'", "Choose a name, for example 'a ema20 as slow'.",index=len(a))
-    elif cmd in ("buy","sell") and sub=="if" and len(a)==1:
+    elif cmd in ("buy","sell","short","cover") and sub=="if" and len(a)==1:
         raise Problem(f"Missing {cmd} condition",f"Try '{cmd} if close > open'.",index=1)
     elif cmd=="montecarlo":
         bounds = (3,7) if sub=="log" else (2,6)

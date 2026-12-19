@@ -14,14 +14,15 @@ import numpy as np
 import pandas as pd
 
 from . import data, console
-from .arguments import check, Problem
+from .arguments import check, Problem, COST_FIELDS
+from .rates import settings, summary, fraction
 from core.indicators._engine import engine
 from .commands import ALIASES, COMMANDS, expand, reference
 from .depth import Book, trades
 from .display import LiveChart, chart, fmt, terminal
 from .lab import Lab
 from .routing import CAPABILITIES
-from .research import Costs, monte_carlo, sizing
+from .research import monte_carlo, sizing
 from .studies import ALIASES as STUDY_NAMES, catalog
 
 MANUAL = Path(__file__).with_name("QuantLab1-Manual.pdf")
@@ -144,7 +145,7 @@ class Shell:
                     if cmd not in ("define","vars","undef") and "$" in part:
                         args = [re.sub(r"\$([A-Za-z_]\w*)",self.substitute,arg) for arg in args]
                     self.dispatch(cmd,args)
-                    if self.draft and cmd in ("buy","sell"):
+                    if self.draft and cmd in ("buy","sell","short","cover"):
                         self.rule_sources[cmd].append((source or "input",number,line,start,part,cmd,args))
                 except Exception as exc:
                     from .diagnostics import Diagnostic, diagnose
@@ -367,31 +368,29 @@ class Shell:
         elif cmd in ("book","profile","poc","quote","tape","sweep"):
             self.liquidity(cmd,a)
         elif cmd=="stats":
-            console.metrics(lab.stats(sub,weight=float(a[1]) if len(a)>1 else .5,lag=positive(a[2]) if len(a)>2 else 1),"Return statistics")
-        elif cmd=="costs":
-            if a:
-                values = list(map(float,a))
-                for i,v in enumerate(values):
-                    if not math.isfinite(v) or v<0:
-                        field = ("Fee","Slippage","Spread","Commission")[i]
-                        raise Problem(f"{field} cannot be {a[i]}","Use zero to disable this cost or enter a positive number.",index=i)
-                lab.costs = Costs(*values)
-            console.metrics(vars(lab.costs),"Costs per order")
+            console.metrics(lab.stats(sub,weight=fraction(a[1],"weight",bare="fraction") if len(a)>1 else .5,lag=positive(a[2]) if len(a)>2 else 1),"Return statistics")
+        elif cmd in COST_FIELDS or cmd in ("costs","margin"):
+            lab.costs = settings(lab.costs,cmd,a)
+            console.metrics(summary(lab.costs),"Costs and margin")
         elif cmd=="risk":
             if sub=="vol":
-                target,vol = map(float,a[1:])
+                target,vol = float(a[1]),fraction(a[2],"volatility",bare="fraction")
                 if not (vol>0 and target>0):
                     raise ValueError("Use positive volatility and dollar target")
                 console.label("Position value",fmt(target/vol))
             elif sub=="stress":
-                qty,price,gap = map(float,a[1:])
+                qty,price,gap = float(a[1]),float(a[2]),fraction(a[3],"gap",bare="fraction")
                 if not (qty>0 and price>0 and gap>=-1):
                     raise ValueError("Invalid stress inputs")
                 value = qty*price
                 console.label("Net gap P&L",fmt(value*gap-lab.costs.charge(value)-lab.costs.charge(value*(1+gap))))
             else:
-                console.metrics(sizing(*map(float,a),costs=lab.costs),"Position size")
-        elif cmd in ("strategy","start","buy","sell","end","cancel","strategies","signals"):
+                short = sub=="short"
+                inputs = a[1:] if short else a
+                if inputs[1].endswith("%"):
+                    inputs[1] = str(float(inputs[0])*fraction(inputs[1],"risk budget"))
+                console.metrics(sizing(*map(float,inputs),costs=lab.costs,short=short),"Position size")
+        elif cmd in ("strategy","start","buy","sell","short","cover","end","cancel","strategies","signals"):
             self.rules(cmd,a)
         elif cmd=="paper":
             self.paper(a)
@@ -499,8 +498,8 @@ class Shell:
                 raise ValueError("Use start strategy NAME")
             if not a[-1].isidentifier():
                 raise ValueError("Choose a strategy identifier")
-            self.draft = dict(name=a[-1],buy=[],sell=[])
-            self.rule_sources = {'buy':[], 'sell':[]}
+            self.rule_sources = {key:[] for key in ("buy","sell","short","cover")}
+            self.draft = dict(name=a[-1],**{key:[] for key in self.rule_sources})
         elif cmd=="strategies":
             if not lab.rules:
                 print("No saved strategies. Type 's trend' to start one.")
@@ -525,7 +524,7 @@ class Shell:
             self.rule_sources = {}
         else:
             if not a or a[0].lower()!="if":
-                raise ValueError("Use buy if EXPR or sell if EXPR")
+                raise ValueError(f"Use {cmd} if EXPR, for example {cmd} if close > open")
             self.draft[cmd].append(" ".join(a[1:]))
 
     def paper(self,a):
@@ -533,15 +532,17 @@ class Shell:
         sub = a[0].lower() if a else "status"
         if sub=="status":
             acct = lab.account()
-            console.label("Paper cash",fmt(acct["cash"]))
+            console.metrics(lab.paper_status(),"Paper account")
             for symbol,pos in acct["positions"].items():
                 if pos["shares"]:
-                    mark = lab.markets[symbol].raw.close.iloc[-1] if symbol in lab.markets else None
-                    print(symbol,pairs(pos),"last",fmt(mark),"open P&L",
+                    mark = pos.get("mark",lab.markets[symbol].raw.close.iloc[-1] if symbol in lab.markets else None)
+                    print(symbol,"shares",pos["shares"],"basis",fmt(pos["basis"]),"mark",fmt(mark),"open P&L",
                           fmt(mark*pos["shares"]-pos["basis"]) if mark else "--")
         elif sub=="history":
             console.frame(pd.DataFrame(lab.account()["trades"]).tail(positive(a[1]) if len(a)>1 else 10).to_string(index=False))
-        elif sub in ("buy","sell") and len(a) in (2,3):
+        elif sub=="mark":
+            console.metrics(lab.mark(),"Paper mark")
+        elif sub in ("buy","sell","short","cover") and len(a) in (2,3):
             console.metrics(lab.trade(sub,positive(a[1]),float(a[2]) if len(a)>2 else None),"Paper fill")
         elif sub=="step":
             print(lab.step(a[1],positive(a[2]) if len(a)>2 else 1))
@@ -567,7 +568,7 @@ class Shell:
             log_inputs = a and a[0]=="log"
             if log_inputs:
                 a = a[1:]
-            mean,vol = map(float,a[:2])
+            mean,vol = (fraction(val,key,bare="fraction") for val,key in zip(a[:2],("mean","volatility")))
             options = {k:t(v) for (k,t),v in zip([("paths",int),("steps",int),("start",float),("seed",int)],a[2:])}
             result = monte_carlo(mean,vol,periods=lab.periods,log_inputs=log_inputs,**options)
         elif cmd=="bootstrap":

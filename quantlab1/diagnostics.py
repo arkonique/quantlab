@@ -149,7 +149,7 @@ def explain(exc,lab,cmd,a,part):
         headline,_,detail = msg.partition(". ")
         return Problem(headline,detail or "Run 'sources' to check the provider order.",sub)
     if msg=="Run a test first":
-        return Problem("There is no result to export yet","Run a test such as 'mc 0.08 0.20', then 'rp result.html'.")
+        return Problem("There is no result to export yet","Run a test such as 'mc 8% 20%', then 'rp result.html'.")
     if msg.startswith("Add a ") and msg.endswith(" rule"):
         side = msg.split()[2]
         return Problem(f"Strategy has no {side} condition",f"Add '{side} if close {'>' if side=='buy' else '<'} open' or your own condition, then type 'end'.")
@@ -158,7 +158,7 @@ def explain(exc,lab,cmd,a,part):
     if msg.startswith(("invalid literal for int","could not convert string to float")):
         bad = msg.split(": ",1)[-1].strip("'\"")
         kind = "a whole number" if "for int" in msg else "a number"
-        return Problem(f"Expected {kind}, got '{bad}'","Use digits without currency symbols, percent signs or thousands separators.",bad)
+        return Problem(f"Expected {kind}, got '{bad}'","Use digits without currency symbols or thousands separators. Add % only to rates.",bad)
     if cmd=="risk" and msg.startswith("Long plan requires"):
         cash,budget,entry,stop,target = map(float,a)
         if cash<=0 or budget<=0:
@@ -166,7 +166,7 @@ def explain(exc,lab,cmd,a,part):
         if not 0<stop<entry:
             return Problem(f"Stop {stop:g} must be positive and below entry {entry:g}","For a long position use STOP < ENTRY < TARGET.",index=3)
         return Problem(f"Target {target:g} must be above entry {entry:g}","Use a higher target or check the order of the prices.",index=4)
-    if cmd=="paper" and msg.startswith(("Cannot sell","Insufficient paper cash")):
+    if cmd=="paper" and msg.startswith(("Cannot sell","Cannot cover","Insufficient paper cash")):
         return Problem(msg,"Check the account with 'pp' before changing the quantity.",index=1,topic="paper "+sub)
     if msg.startswith("Block length must"):
         idx = 0 if cmd=="blockboot" else 2
@@ -174,8 +174,8 @@ def explain(exc,lab,cmd,a,part):
     if msg.startswith("Use finite annual drift"):
         log = sub=="log"
         return Problem("The mean must be finite and volatility cannot be negative.",
-                       "Use 'mc log 0.001 0.02' for per-bar log returns." if log else "Use 'mc 0.08 0.20' for 8% drift and 20% volatility.",
-                       index=int(log)+(0 if not math.isfinite(float(a[int(log)])) else 1),topic="montecarlo log" if log else cmd)
+                       "Use 'mc log 0.1% 2%' for per-bar log returns." if log else "Use 'mc 8% 20%' for 8% drift and 20% volatility.",
+                       index=int(log)+(0 if not math.isfinite(float(a[int(log)].rstrip("%"))) else 1),topic="montecarlo log" if log else cmd)
     if msg.startswith("Use 2..100000 paths"):
         offset = 2+int(sub=="log") if cmd=="montecarlo" else int(cmd=="blockboot")
         return Problem("Simulation size is out of range", "Use 2 to 100000 paths and 1 to 10000 steps. Their product cannot exceed 5 million. Try 1000 paths and 252 steps.",index=offset)
@@ -205,7 +205,7 @@ def explain(exc,lab,cmd,a,part):
     if cmd=="walk" and market and msg.startswith("Need candidates"):
         return Problem(f"Training and testing need {a[0]} + {a[1]} bars. You have {len(market.raw)}.",
                        "Use at least two bars per window. Shorten the windows or load more history.")
-    if cmd in ("buy","sell","define") and "comparison" in msg:
+    if cmd in ("buy","sell","short","cover","define") and "comparison" in msg:
         return Problem(msg,"Use a condition that compares two values on each bar, for example 'close > open'.")
     if isinstance(exc,IndexError):
         return Problem("Missing argument or insufficient data","Check the required arguments and the number of loaded bars.",index=len(a))
@@ -232,7 +232,7 @@ def diagnose(exc,lab,location):
         missing = [name for name in fields if name.isupper() and "[" not in name and "]" not in name]
         if missing:
             problem.args = (f"Missing {', '.join(missing)} for '{topic}'",)
-    if cmd in ("buy","sell") and getattr(exc,"rule_location",None):
+    if cmd in ("buy","sell","short","cover") and getattr(exc,"rule_location",None):
         problem.hint += " To rewrite this rule, use 'cancel' and start the strategy again."
     return Diagnostic(location,problem,syntax)
 

@@ -10,7 +10,7 @@ Internet access is required. The scripts cover x86-64 and ARM64 on modern Window
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.3.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.4.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
 
 ## Calculation engine
 
@@ -47,7 +47,7 @@ s trend
   b ema5 > ema20 and rsi14 < 70
   x ema5 < ema20 or close < stoploss
 e
-co 1 2 4
+co 1 0.02% 0.04%
 bt trend 10000
 rp trend.html
 ```
@@ -71,7 +71,7 @@ strategy trend
   buy if crossup(spread, 0) and rsi14 < threshold
   sell if spread < 0 or close < stoploss
 end
-costs 1 2 4
+costs 1 0.02% 0.04%
 risk 3000 30 56 52 64
 bt trend 10000
 report trend.html
@@ -79,9 +79,62 @@ report trend.pdf
 report trend.png
 perm trend 200
 bboot 5 1000 252 42
-mc log 0.00025 0.012
+mc log 0.025% 1.2%
 chart unicode
 ```
+
+## Short sales, leverage and costs
+
+Run `quantlab examples/margin.ql1` for a complete offline example. This shorter version sets just the financing terms and the strategy.
+
+```text
+demo 320 42
+add rsi14
+leverage 3
+margin maintenance 25%
+interest 6%
+borrow 2%
+strategy reversal
+    long if rsi14 < 30
+    short if rsi14 > 70
+    exit long if rsi14 > 50
+    cover if rsi14 < 50
+end
+bt reversal 10000
+```
+
+Each setting has a command. Use `costs` to inspect the whole session or `costs reset` to restore defaults. Settings last for the session. Reapply them after restarting before you process existing paper positions.
+
+| Command | Shortcut | Meaning |
+|---|---|---|
+| `fee 1.50` | `fe` | Fixed cash charge per fill |
+| `slippage 0.02%` | `si` | One-way execution cost |
+| `spread 0.04%` | `sd` | Full bid-ask spread, half per fill |
+| `commission 0.01%` | `cm` | Commission on each fill |
+| `interest 6%` | `ir` | Annual rate on borrowed cash |
+| `borrow 2%` | `bo` | Annual fee on the marked value of short positions |
+| `leverage 3` | `le` | Maximum gross exposure multiple, default 1 |
+| `margin maintenance 25%` | `mg` | Minimum equity as a share of gross exposure, default 25% |
+
+Set several together with `costs fee=1 slippage=0.02% spread=0.04% commission=0.01% interest=6% borrow=2% leverage=3 maintenance=25%`. Rates accept `%` or `bps`. Bare rates print a warning with the interpreted value. For example, `interest 6` means 6%. Positional `costs 1 2 4` retains the old 2 and 4 basis points. Legacy bare inputs to volatility, gap, portfolio weight and Monte Carlo calculations remain fractions. `risk short 3000 1% 56 60 48` risks $30 before carrying costs.
+
+The SDK uses basis points for slippage, spread and commission, and decimal fractions for interest, borrow and maintenance.
+
+```python
+from quantlab1 import Costs, Lab, demo
+
+lab = Lab()
+lab.load("DEMO", demo(320, 42))
+lab.add("rsi14")
+lab.costs = Costs(fee=1, slippage=2, spread=4, commission=1,
+                  interest=.06, borrow=.02, leverage=3, maintenance=.25)
+lab.strategy("reversal", long="rsi14 < 30", exit_long="rsi14 > 50",
+             short="rsi14 > 70", cover="rsi14 < 50")
+report = lab.backtest("reversal", cash=10000)
+print(report.metrics)
+```
+
+A short-only rule needs just `short` and `cover`. In the shell use `paper short 5`, `paper cover 2` and `paper mark`. Their SDK equivalents are `lab.trade("short", 5)`, `lab.trade("cover", 2)` and `lab.mark()`. Paper status shows the last marks. An order, step or mark processes new bars for the active symbol. Other holdings use their last marks. A portfolio margin call closes all holdings.
 
 ## Block bootstrap
 
@@ -160,7 +213,8 @@ Copy custom_indicators/_example.py to medianline.py, save your function and type
 
 ## Interpreting tests
 
-- Backtests observe close signals and fill on the next open with whole shares, no shorts, no borrowing and a final mark to market. Stop and target levels are condition inputs. An explicit rule is required for exits. The buy-and-hold comparison enters on the same first eligible open with the same starting cash. Gross uses the actual fill quantities before expenses. Costs include a flat fee, one-sided slippage, half the spread and proportional commission.
+- Backtests observe close signals and fill on the next open with whole shares and a final mark to market. A direction requires its own exit rule. Exits close the position without reversing on the same bar. Conflicting entries leave the account flat. Stop and target levels are condition inputs. An explicit rule is required for exits. The buy-and-hold comparison enters on the same first eligible open with the same starting cash. Gross uses the actual fill quantities before expenses. Costs include a flat fee, one-sided slippage, half the spread and proportional commission.
+- Initial margin is the greater of 1/leverage and maintenance. Equity below maintenance times gross exposure triggers a full liquidation at the checked open or close, including fees. Gaps may produce negative equity. There are no intrabar checks. Held closes incur annual interest on cash loans and annual borrow fees on short value, each divided by `periods`. Short proceeds are restricted when calculating cash loans. The buy-and-hold comparison stays unlevered.
 - The persistent paper ledger shares holdings across rules. Use one session per account. Manual orders use the latest close or an explicit price. Paper step uses the prior signal at the newest open once per symbol and strategy. A watch can miss intervening bars if polling is slow.
 - Permutation shuffles close returns without replacement, carries the corresponding relative OHLC and volume and recomputes studies and rules. Literal vectors stay positional. Use computed formulas for values derived from market history. Walk-forward ranks rules on each training window and starts each test window flat.
 - Monte Carlo accepts annual drift and volatility as decimals. The log variant takes per-bar mean and SD of log returns. Bootstrap samples underlying simple returns individually or in moving or circular blocks. All use explicit reproducible seeds. Simulations and synthetic examples are classroom exercises.

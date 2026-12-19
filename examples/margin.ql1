@@ -1,0 +1,20 @@
+# Offline example. All prices are simulated.
+demo 320 42
+periods 252
+add rsi14
+costs reset
+fee 1
+slippage 0.02%
+spread 0.04%
+commission 0.01%
+leverage 3
+margin maintenance 25%
+interest 6%
+borrow 2%
+strategy reversal
+    long if rsi14 < 30
+    short if rsi14 > 70
+    exit long if rsi14 > 50
+    cover if rsi14 < 50
+end
+backtest reversal 10000
