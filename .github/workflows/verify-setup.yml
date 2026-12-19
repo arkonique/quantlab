@@ -40,7 +40,7 @@ jobs:
               f.write_text('@exit /b 99\n' if win else '#!/bin/sh\nexit 99\n')
               f.chmod(0o755)
           if win:
-              system=Path(env['SystemRoot'])/'System32'
+              system=Path(env['SYSTEMROOT'])/'System32'
               env['LOCALAPPDATA']=str(home)
               env['PATH']=os.pathsep.join(map(str,[blockers,system,system/'WindowsPowerShell/v1.0',system/'wbem']))
               root=home/'QuantLab1'
