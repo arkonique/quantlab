@@ -53,7 +53,8 @@ def main():
     scripts = env/("Scripts" if os.name=="nt" else "bin")
     py = scripts/("python.exe" if os.name=="nt" else "python")
     print("Installing QuantLab 1 in",root,flush=True)
-    venv.create(env,with_pip=True)
+    if Path(sys.prefix).resolve()!=env:
+        venv.create(env,with_pip=True)
     (env/".quantlab1-managed").touch()
     wheels = sorted(HERE.glob("quantlab1-*.whl"))
     src = HERE if (HERE/"pyproject.toml").exists() else wheels[-1]

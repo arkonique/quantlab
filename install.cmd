@@ -1,8 +1,15 @@
 @echo off
-where py >nul 2>nul
-if errorlevel 1 (
-    python "%~dp0install.py" %*
-) else (
-    py -3 "%~dp0install.py" %*
+setlocal
+set "QL_ROOT=%LOCALAPPDATA%\QuantLab1"
+set "QL_PY=%QL_ROOT%\venv\Scripts\python.exe"
+if exist "%QL_PY%" (
+    "%QL_PY%" -I -c "import pip, sys; assert sys.version_info >= (3,11)" >nul 2>nul
+    if not errorlevel 1 goto install
 )
+set "QL_PY=%QL_ROOT%\runtime\3.13.18\python\python.exe"
+if exist "%QL_PY%" goto install
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0runtime.ps1"
+if errorlevel 1 exit /b 1
+:install
+"%QL_PY%" -I "%~dp0install.py" %*
 exit /b %errorlevel%
