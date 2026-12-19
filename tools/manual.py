@@ -81,7 +81,7 @@ def link(title,url):
 
 start("From the first command to a report","Quick start")
 heading("Install for your account")
-para("Extract the installer ZIP. Run one of these commands from its folder with Python 3.11 or newer. The installer creates an isolated environment, installs packages from PyPI, updates your user PATH and opens the provider menu.")
+para("Extract the setup ZIP and run one of these commands from its folder. Setup downloads and verifies private Python if needed, installs packages from PyPI, updates your user PATH and opens the provider menu. Internet access is required.")
 code("Windows PowerShell or CMD     .\\install.cmd\nmacOS or Linux                sh install.sh")
 para("Open a new terminal. Type quantlab to open the shell. Paste the commands below and press Enter, or run quantlab --example for an offline lesson. The ql1 and quantlab1 launchers also work.")
 heading("Run a first experiment")

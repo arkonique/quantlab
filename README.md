@@ -4,7 +4,9 @@ A command shell and Python SDK for plotting market data, writing indicator rules
 
 ## Install
 
-Extract the installer ZIP. From the extracted directory, run `.\install.cmd` in PowerShell or CMD, or `sh install.sh` on macOS or Linux. The same commands work in a source checkout. Python 3.11 or newer and an internet connection for package installation are required. Linux distributions sometimes package venv separately.
+Extract the **setup ZIP**. No prior Python installation is needed. From the extracted directory, run `.\install.cmd` in PowerShell or CMD, or `sh install.sh` on macOS or Linux. The same commands work in a source checkout. A fresh setup downloads a private [Astral CPython 3.13.18 build](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) and verifies its SHA-256 before extraction. No system Python changes or administrator access are needed. Reinstalling reuses a working QuantLab environment.
+
+Internet access is required. The scripts cover x86-64 and ARM64 on modern Windows with PowerShell and tar, macOS, and glibc Linux with curl or wget, tar and sha256sum or shasum. Package availability depends on your platform. To use your own Python 3.11+ instead, run `python install.py` with venv and pip available. The original v1.1.0 installer ZIP requires Python. Choose the setup ZIP for automatic runtime installation.
 
 The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
 

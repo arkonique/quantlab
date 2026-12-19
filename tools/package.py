@@ -10,22 +10,29 @@ root = Path(__file__).resolve().parents[1]
 dist = root/"dist"
 dist.mkdir(exist_ok=True)
 version = tomllib.loads((root/"pyproject.toml").read_text())["project"]["version"]
-subprocess.run([sys.executable,"-m","pip","wheel",".","--no-build-isolation","--no-deps","-w",str(dist)],
-               cwd=root,check=True)
+if "--reuse-wheel" not in sys.argv:
+    subprocess.run([sys.executable,"-m","pip","wheel",".","--no-build-isolation","--no-deps","-w",str(dist)],
+                   cwd=root,check=True)
 wheel = dist/f"quantlab1-{version}-py3-none-any.whl"
-archive = dist/f"QuantLab1-{version}-installer.zip"
+archive = dist/f"QuantLab1-{version}-setup.zip"
 with ZipFile(archive,"w",compression=ZIP_DEFLATED) as bundle:
     bundle.write(wheel,wheel.name)
-    for file in ("install.py","install.cmd","install.sh","README.md","quantlab1/QuantLab1-Manual.pdf",
+    for file in ("install.py","install.cmd","runtime.ps1","install.sh","README.md","quantlab1/QuantLab1-Manual.pdf",
                  "quantlab1/lesson.ql1","examples/depth.csv","examples/market.csv","examples/tape.csv",
                  "examples/liquidity.ql1","examples/sdk.py"):
-        bundle.write(root/file,file)
+        if file=="install.cmd":
+            bundle.writestr(file,(root/file).read_text(encoding="utf8").replace("\n","\r\n").encode())
+        else:
+            bundle.write(root/file,file)
 with ZipFile(archive) as bundle:
     assert bundle.testzip() is None
 with ZipFile(wheel) as package:
     assert "quantlab1/QuantLab1-Manual.pdf" in package.namelist()
     assert "quantlab1/lesson.ql1" in package.namelist()
     assert package.testzip() is None
-(dist/"SHA256SUMS.txt").write_text("".join(
-    hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in (wheel,archive)),encoding="ascii")
+if "--reuse-wheel" not in sys.argv:
+    (dist/"SHA256SUMS.txt").write_text("".join(
+        hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n" for f in (wheel,archive)),encoding="ascii")
+archive.with_suffix(".zip.sha256").write_bytes(
+    (hashlib.sha256(archive.read_bytes()).hexdigest()+"  "+archive.name+"\n").encode("ascii"))
 print(archive)
