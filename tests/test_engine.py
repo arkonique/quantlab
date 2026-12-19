@@ -44,7 +44,7 @@ class Native(unittest.TestCase):
         series = demo(320).close
         for prices in (series, series*0+50, series.cummax(), series.cummin(),
                        pd.concat([series,series[::-1].to_numpy()*pd.Series(1.,index=series.index)],axis=1)):
-            for study in (EMA(5), EMA(20), RSI(2), RSI(14), RSI(31)):
+            for study in (EMA(5), EMA(20), RSI(2), RSI(3), RSI(14), RSI(20), RSI(31)):
                 with patch.dict(os.environ, QUANTLAB1_ENGINE="python"):
                     expected = study.compute({"close":prices})
                 value = _engine.moving(prices,study.window,rsi=isinstance(study,RSI))

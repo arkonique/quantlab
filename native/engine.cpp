@@ -9,32 +9,39 @@
 #define API extern "C" __attribute__((visibility("default")))
 #endif
 
-API int ql_abi() { return 1; }
+API int ql_abi() { return 2; }
 
-static inline double update(double prev, double x, double alpha) {
-    return prev == x ? prev : (1.0 - alpha)*prev + alpha*x;
+static inline double update(double prev, double x, double alpha, int rounding) {
+    if (prev == x) return prev;
+    if (rounding == 1) return std::fma(1.0-alpha,prev,alpha*x);
+    if (rounding == 2) return std::fma(alpha,x,(1.0-alpha)*prev);
+    return (1.0-alpha)*prev + alpha*x;
 }
 
-API void ql_ema(const double* x, double* y, int paths, int n, int window) {
+API void ql_ema(const double* x, double* y, int paths, int n, int window, int rounding) {
     const double a = 2.0/(window+1.0);
     for (int j=0; j<paths; ++j, x+=n, y+=n) {
         y[0] = x[0];
         for (int i=1; i<n; ++i)
-            y[i] = update(y[i-1], x[i], a);
+            y[i] = update(y[i-1], x[i], a, rounding);
     }
 }
 
 API void ql_rsi(const double* x, double* y, int paths, int n, int window,
-             const double* gains, const double* losses) {
-    const double a = 1.0/window;
+             const double* gains, const double* losses, int rounding) {
+    // pandas ewm converts alpha to center of mass and back before smoothing.
+    // Retain both divisions so exact comparisons at a strategy threshold agree.
+    const double alpha = 1.0/window;
+    const double com = (1.0-alpha)/alpha;
+    const double a = 1.0/(1.0+com);
     for (int j=0; j<paths; ++j, x+=n, y+=n) {
         std::fill_n(y, window, std::numeric_limits<double>::quiet_NaN());
         double gain = gains[j], loss = losses[j];
         for (int i=window; i<n; ++i) {
             if (i>window) {
                 const double d = x[i]-x[i-1];
-                gain = update(gain, std::max(0.0,d), a);
-                loss = update(loss, std::max(0.0,-d), a);
+                gain = update(gain, std::max(0.0,d), a, rounding);
+                loss = update(loss, std::max(0.0,-d), a, rounding);
             }
             if (loss == 0.0)
                 y[i] = gain == 0.0 ? std::numeric_limits<double>::quiet_NaN() : 100.0;

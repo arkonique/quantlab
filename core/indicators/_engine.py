@@ -19,18 +19,28 @@ def _load():
         lib = ct.CDLL(str(Path(__file__).resolve().parent/"_bin"/name))
         lib.ql_abi.argtypes = []
         lib.ql_abi.restype = ct.c_int
-        if lib.ql_abi() != 1:
+        if lib.ql_abi() != 2:
             return None
         matrix = np.ctypeslib.ndpointer(dtype=np.float64, ndim=2, flags=("C_CONTIGUOUS","ALIGNED"))
         vector = np.ctypeslib.ndpointer(dtype=np.float64, ndim=1, flags=("C_CONTIGUOUS","ALIGNED"))
         signal = np.ctypeslib.ndpointer(dtype=np.bool_, ndim=2, flags="C_CONTIGUOUS")
         size, number = ct.c_int, ct.c_double
-        lib.ql_ema.argtypes = [matrix,matrix,size,size,size]
-        lib.ql_rsi.argtypes = [matrix,matrix,size,size,size,vector,vector]
+        lib.ql_ema.argtypes = [matrix,matrix,size,size,size,size]
+        lib.ql_rsi.argtypes = [matrix,matrix,size,size,size,vector,vector,size]
         lib.ql_ema.restype = lib.ql_rsi.restype = None
         lib.ql_scores.argtypes = [matrix,matrix,signal,signal,size,size,number,number,number,number,vector]
         lib.ql_scores.restype = ct.c_int
-        return lib
+        # Compilers building pandas can fuse either product in an EWM update.
+        # Match the installed implementation once, before testing trading rules.
+        sample = np.random.default_rng(0).uniform(1.,200.,(1,128))
+        reference = pd.Series(sample[0]).ewm(span=5,adjust=False).mean().to_numpy()
+        actual = np.empty_like(sample)
+        for rounding in range(3):
+            lib.ql_ema(sample,actual,1,sample.size,5,rounding)
+            if np.array_equal(actual[0],reference):
+                lib.rounding = rounding
+                return lib
+        return None
     except (OSError, AttributeError):
         return None
 
@@ -60,9 +70,9 @@ def moving(series, window, *, rsi=False):
         changes = np.diff(x[:,:window+1],axis=1)
         gains = changes.clip(min=0).mean(axis=1)
         losses = (-changes.clip(max=0)).mean(axis=1)
-        lib.ql_rsi(x,out,*x.shape,window,gains,losses)
+        lib.ql_rsi(x,out,*x.shape,window,gains,losses,lib.rounding)
     else:
-        lib.ql_ema(x,out,*x.shape,window)
+        lib.ql_ema(x,out,*x.shape,window,lib.rounding)
     if raw.ndim == 1:
         return pd.Series(out[0],index=series.index)
     return pd.DataFrame(out.T,index=series.index,columns=series.columns)

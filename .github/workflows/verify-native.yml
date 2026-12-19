@@ -28,12 +28,12 @@ jobs:
           from pathlib import Path
           import ctypes as ct
           lib=ct.CDLL(str(next(Path("core/indicators/_bin").glob("ql1_*")).resolve()))
-          assert lib.ql_abi()==1
+          assert lib.ql_abi()==2
           row=ct.c_double*3
           out=row()
           lib.ql_ema.restype=None
-          lib.ql_ema.argtypes=[row,row,ct.c_int,ct.c_int,ct.c_int]
-          lib.ql_ema(row(1,2,3),out,1,3,3)
+          lib.ql_ema.argtypes=[row,row,ct.c_int,ct.c_int,ct.c_int,ct.c_int]
+          lib.ql_ema(row(1,2,3),out,1,3,3,0)
           assert list(out)==[1,1.5,2.25]
       - uses: actions/upload-artifact@v4
         with:
