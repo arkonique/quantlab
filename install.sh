@@ -7,7 +7,7 @@ case "$(uname -s)" in
     *) echo 'Use python3 install.py with Python 3.11+ on this system.' >&2; exit 1 ;;
 esac
 if "$root/venv/bin/python" -I -c 'import pip,sys; assert sys.version_info >= (3,11)' 2>/dev/null; then
-    exec "$root/venv/bin/python" -I "$here/install.py" "$@"
+    exec "$root/venv/bin/python" -I -B "$here/install.py" "$@"
 fi
 case "$(uname -m)" in
     arm64|aarch64) arch=aarch64 ;;
@@ -57,4 +57,4 @@ if [ ! -x "$py" ]; then
     rmdir "$stage"
     trap - EXIT
 fi
-exec "$py" -I "$here/install.py" "$@"
+exec "$py" -I -B "$here/install.py" "$@"

@@ -11,5 +11,7 @@ if exist "%QL_PY%" goto install
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0runtime.ps1"
 if errorlevel 1 exit /b 1
 :install
-"%QL_PY%" -I "%~dp0install.py" %*
+"%QL_PY%" -I -B "%~dp0install.py" %*
+if not "%errorlevel%"=="42" exit /b %errorlevel%
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0runtime.ps1" -FinalizeRemoval
 exit /b %errorlevel%

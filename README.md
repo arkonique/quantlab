@@ -4,13 +4,17 @@ A command shell and Python SDK for plotting market data, writing indicator rules
 
 ## Install
 
-Extract the **setup ZIP**. No prior Python installation is needed. From the extracted directory, run `.\install.cmd` in PowerShell or CMD, or `sh install.sh` on macOS or Linux. The same commands work in a source checkout. A fresh setup downloads a private [Astral CPython 3.13.18 build](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) and verifies its SHA-256 before extraction. No system Python changes or administrator access are needed. Reinstalling reuses a working QuantLab environment.
+Extract the **setup ZIP**. No prior Python installation is needed. From the extracted directory, run `.\install.cmd` in PowerShell or CMD, or `sh install.sh` on macOS or Linux. The same commands work in a source checkout. A fresh setup downloads a private [Astral CPython 3.13.18 build](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) and verifies its SHA-256 before extraction. No system Python changes or administrator access are needed. If QuantLab is already installed, the installer offers **1 Update**, **2 Remove** and **3 Cancel**. Enter cancels without changing the installation.
 
 Internet access is required. The scripts cover x86-64 and ARM64 on modern Windows with PowerShell and tar, macOS, and glibc Linux with curl or wget, tar and sha256sum or shasum. Package availability depends on your platform. To use your own Python 3.11+ instead, run `python install.py` with venv and pip available.
 
-The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the menu. Reinstalling preserves the separate state directory.
+The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the provider menu on a fresh install.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.4.0-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+To upgrade, run the installer from the new ZIP and choose **Update**. Your provider settings stay in place. Run `setup` in the shell to change them. **Remove** asks for confirmation, then removes the three launchers, the managed environment, the bundled Python runtime and the installer?s PATH entry. It keeps your settings, saved credentials, custom indicators, reports and paper trades. Close QuantLab before removal and open a new terminal afterward.
+
+For unattended use, append `--update` or `--remove` to the installer command. Both require an existing managed installation. **`--remove` skips confirmation.** A separate SDK installed with pip is unaffected.
+
+To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.4.1-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
 
 ## Calculation engine
 

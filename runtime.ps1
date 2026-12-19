@@ -1,5 +1,33 @@
 # Provision a private CPython runtime without changing the machine's Python or PATH.
+param([switch]$FinalizeRemoval)
 $ErrorActionPreference = 'Stop'
+
+if ($FinalizeRemoval) {
+    # The installer has exited, so its interpreter is no longer locked.
+    $root = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'QuantLab1'))
+    $environment = Join-Path $root 'venv'
+    $runtime = Join-Path $root 'runtime\3.13.18'
+    if ($env:QL_ROOT -ne $root -or
+        -not (Test-Path -LiteralPath (Join-Path $environment '.quantlab1-managed') -PathType Leaf)) {
+        throw "Could not confirm the managed installation at $root."
+    }
+    foreach ($dir in @($root, $environment, (Join-Path $root 'runtime'), $runtime)) {
+        if (Test-Path -LiteralPath $dir) {
+            $item = Get-Item -LiteralPath $dir -Force
+            if (-not $item.PSIsContainer -or $item.FullName -ne $dir -or
+                ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Refusing to remove a linked or unexpected path at $dir."
+            }
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $runtime 'python\python.exe') -PathType Leaf) {
+        Remove-Item -LiteralPath $runtime -Recurse -Force
+    }
+    Remove-Item -LiteralPath $environment -Recurse -Force
+    Write-Host 'QuantLab 1 removed. Your data was kept. Open a new terminal to refresh PATH.'
+    exit 0
+}
+
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
     'AMD64' {

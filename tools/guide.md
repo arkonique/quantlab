@@ -7,9 +7,11 @@ Extract the setup ZIP into a directory you can write to. Open a terminal in that
     Windows         .\install.cmd
     macOS or Linux  sh install.sh
 
-The installer downloads the required packages and, if necessary, a private copy of Python. At the data provider prompt, choose 4 (Offline) to use the examples in this guide without a market data account. You can change providers later with `setup`.
+The installer downloads the required packages and a private copy of Python if needed. For the examples in this guide, choose 4 (Offline) at the provider prompt. Use `setup` later to change providers.
 
-Open a new terminal and run `quantlab`. The prompt reads `quantlab>>`. Enter the commands below without the prompt. You can paste the block in one operation.
+On an existing installation, choose 1 (Update), 2 (Remove) or 3 (Cancel). Enter cancels. Removal asks for confirmation. Both update and removal keep your settings, indicators, reports and paper trades.
+
+Open a new terminal, run `quantlab` and paste the commands below at the `quantlab>>` prompt.
 
 ## A chart from simulated prices
 
@@ -633,7 +635,7 @@ Windows | %LOCALAPPDATA%\QuantLab1\state
 macOS | ~/Library/Application Support/QuantLab1/state
 Linux | $XDG_DATA_HOME/quantlab1 or ~/.local/share/quantlab1
 
-The `--home DIR` option selects a directory for one invocation. Set `QUANTLAB1_HOME` to change the default. Reinstalling with `--no-setup` retains the saved provider settings.
+The `--home DIR` option selects a directory for one invocation. Set `QUANTLAB1_HOME` to change the default. For unattended updates, append `--update` to the installer command. The `--remove` option uninstalls without a confirmation prompt. Both options preserve the state directory.
 
 ## Credentials
 

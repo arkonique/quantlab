@@ -96,7 +96,7 @@ jobs:
               sha,name=line.split()
               file=assets/name
               assert hashlib.sha256(file.read_bytes()).hexdigest()==sha
-          name='QuantLab1-1.4.0-setup.zip'
+          name='QuantLab1-1.4.1-setup.zip'
           home=Path(os.environ['RUNNER_TEMP'])/'Trial User'
           folder=home/'Extracted Setup'
           blockers=home/'blocked'
@@ -121,13 +121,21 @@ jobs:
               env['SHELL']='/bin/zsh' if mac else '/bin/bash'
               root=home/('Library/Application Support/QuantLab1' if mac else '.local/share/quantlab1')
               cmd=['sh','install.sh']
-          def run(args,stdin=''):
-              subprocess.run(args,env=env,cwd=folder,input=stdin,text=True,check=True)
+          def run(args,stdin='',capture=False):
+              result=subprocess.run(args,env=env,cwd=folder,input=stdin,text=True,check=True,
+                                    stdout=subprocess.PIPE if capture else None)
+              return result.stdout
           run(cmd,'1\n')
           assert (root/'runtime/3.13.18/python').is_dir()
-          run(cmd+['--no-setup'])
+          settings=home/'state/provider.json'
+          saved=settings.read_bytes()
+          menu=run(cmd,'3\n',capture=True)
+          assert all(label in menu for label in ('Update','Remove','Cancel','Cancelled'))
+          assert 'Cancelled' in run(cmd,'2\nn\n',capture=True)
+          assert 'Updating' in run(cmd,'1\n',capture=True)
+          assert settings.read_bytes()==saved
           py=root/'venv'/('Scripts/python.exe' if win else 'bin/python')
-          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.4.0"'])
+          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.4.1"'])
           if win:
               import winreg
               with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment') as key:
@@ -145,3 +153,16 @@ jobs:
           subprocess.run(suite,check=True,env=dict(os.environ,QUANTLAB1_ENGINE="python"))
           subprocess.run([py,'-I','tools/benchmark_engine.py'],check=True)
           run([py,'-m','pip','check'])
+          # Check the actual launchers after the interpreter under test exits.
+          sentinel=root/'keep.txt'
+          sentinel.write_text('keep')
+          run(cmd,'2\nyes\n')
+          assert not (root/'venv').exists()
+          assert not (root/'runtime/3.13.18').exists()
+          assert not (root/'bin').exists()
+          assert sentinel.read_text()=='keep' and settings.read_bytes()==saved
+          if win:
+              with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment') as key:
+                  assert str(root/'bin') not in winreg.QueryValueEx(key,'Path')[0].split(';')
+          else:
+              assert str(root/'bin') not in (home/rc).read_text()
