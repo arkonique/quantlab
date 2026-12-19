@@ -224,7 +224,7 @@ for index,(title,content) in enumerate(chapters,1):
 
 
 start("Indicator directory","A","Indicator reference",root="Appendix A. Indicator reference")
-para(f"The {len(catalog)} built-in studies are grouped by category and sorted by code. Each section lists the main parameters with their defaults and the output names for studies that return several columns.")
+para(f"The {len(catalog)} built-in studies are listed by code within each category. Entries include default parameters and field names for multi-column results.")
 line(48,y,"Category",10,bold,muted)
 line(180,y,"Coverage",10,bold,muted)
 line(461,y,"Studies",10,bold,muted)
@@ -304,7 +304,7 @@ for index,(group,(title,_,intro)) in enumerate(categories.items(),1):
 for i,(title,entries) in enumerate(groups.items(),1):
     start(title,f"B.{i}","Command reference",root="Appendix B. Command reference" if i==1 else None)
     if i==1:
-        para("At the `quantlab>>` prompt, enter a command or its shortcut. For example, `sl 95` means `add stoploss 95`. Capital letters stand for arguments. Brackets enclose optional arguments. A vertical bar separates alternatives.")
+        para("`sl 95` and `add stoploss 95` are equivalent. Uppercase words are arguments, brackets mark optional values and | separates alternatives.")
         count = math.ceil(len(appendix)/2)
         for j,category in enumerate(appendix):
             x = 48+261*(j//count)
@@ -336,7 +336,7 @@ for i,(title,entries) in enumerate(groups.items(),1):
         para("Write rates with a % sign or a bps suffix. A bare rate triggers a warning. For example, `interest 6` means 6%. In positional `costs` commands only, bare slippage, spread and commission are basis points. Older Monte Carlo and risk inputs retain their fractional units.")
     if title=="Risk and testing":
         y += 24
-        para("Argument order differs between bootstrap and blockboot. The third argument of bootstrap is the block length. The first argument of blockboot is the block length.")
+        para("Block length comes third in `bootstrap` and first in `blockboot`.")
     if title=="Charts and files":
         y += 24
         heading("File formats")
@@ -345,7 +345,7 @@ for i,(title,entries) in enumerate(groups.items(),1):
                ("Data","CSV, XLSX, HTML, JSON, JSONL, Markdown or pickle. Parquet and Feather require pyarrow.")])
 
 start(appendix[-1],f"B.{len(appendix)}","Command reference")
-para("Run quantlab from the operating system terminal. The launchers quantlab1 and ql1 are equivalent.")
+para("Aliases for `quantlab` include `quantlab1` and `ql1`. Run `quantlab update` to install the latest stable release.")
 code('quantlab [FILE.ql1] [OPTIONS]\nquantlab -b -c "demo; add ema20; print 3"')
 table([
     ("-b, --batch","Run without opening viewers, then exit. An error returns a nonzero status."),

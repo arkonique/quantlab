@@ -86,7 +86,6 @@ def install_feeds(order):
                 importlib.invalidate_caches()
                 continue
         print(f'{name} unavailable. To enable it run "{sys.executable}" -m pip install "{spec}".')
-        print("Other sources remain available.")
 
 
 def setup(folder):
@@ -96,11 +95,10 @@ def setup(folder):
         print(f"  {i}  {title}")
         if link:
             print("     Setup:",link)
-    print("\nNo account? Choose 1 for Yahoo and public Coinbase data, or 4 for offline use.")
-    print("In the installer environment, selecting 5 or 6 also installs its optional SDK.")
+    if (Path(sys.prefix)/".quantlab1-managed").is_file():
+        print("\nSelecting IBKR or Databento installs its SDK.")
     previous = current.get("order",[current["provider"]])
-    print("\nEnter numbers or names in priority order, e.g. 5,6,1. Offline disables network access.")
-    print("Other available credentials and compatible public feeds are automatic fallbacks.")
+    print("Priority order (e.g. 5,6,1). Other available feeds serve as fallbacks. Choose 4 alone for offline use.")
     raw = input("Providers ["+", ".join(previous)+"] > ").strip().lower()
     if not raw:
         order = previous
@@ -143,8 +141,9 @@ def setup(folder):
     # A new preference list never implicitly renews permission for metered requests.
     keys = [k for name in order for k in PROVIDERS[name][2]]
     pending = {}
+    if keys:
+        print("Blank keeps the existing key. Environment variables override saved keys.")
     for key in keys:
-        print(f"Use the system keyring, or leave blank to use {key} / an existing key.")
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             value = getpass.getpass(key + " > ").strip()

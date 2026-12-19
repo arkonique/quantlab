@@ -98,9 +98,9 @@ def installed(root):
 
 def choose(root):
     print(f"\nQuantLab 1 is already installed in {root}\n"
-          "  1  Update   Install this package and keep your settings\n"
-          "  2  Remove   Uninstall QuantLab and keep your data\n"
-          "  3  Cancel   Make no changes")
+          "  1  Update\n"
+          "  2  Remove\n"
+          "  3  Cancel")
     try:
         while True:
             choice = input("Choose 1, 2 or 3 [3]: ").strip().lower()
@@ -169,7 +169,7 @@ def main(argv=None):
     if existing:
         choice = "update" if args.update else "remove" if args.remove else choose(root)
         if choice=="cancel":
-            print("Cancelled. No changes made.")
+            print("Cancelled.")
             return 0
         if choice=="remove":
             return remove_installation(root,args.no_path)
@@ -198,10 +198,13 @@ def main(argv=None):
             launch.chmod(0o755)
     if not args.no_path:
         change_path(bin_dir)
-    print("Open a new terminal and run quantlab, or use",bin_dir/"quantlab")
+    print("Launcher:",bin_dir/"quantlab")
     print("Python SDK interpreter:",py,flush=True)
     if not existing and not args.no_setup:
-        return int(subprocess.call([str(py),"-I","-m","quantlab1","--setup"],cwd=root)!=0)
+        if subprocess.call([str(py),"-I","-m","quantlab1","--setup"],cwd=root):
+            return 1
+    if not args.no_path:
+        print("Run quantlab in a new terminal.")
     return 0
 
 

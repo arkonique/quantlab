@@ -23,7 +23,7 @@ def unknown(kind, word, options, hint, suffix=""):
     names = {k.lower():k for k in sorted(options)}
     matches = get_close_matches(word.lower()[:80],names,n=1,cutoff=.58)
     if matches:
-        hint = f"Did you mean '{names[matches[0]]}{suffix}'? "+hint
+        hint = f"Did you mean '{names[matches[0]]}{suffix}'?"
     return Problem(f"Unknown {kind} '{word}{suffix}'",hint,word+suffix)
 
 
@@ -93,7 +93,7 @@ def explain(exc,lab,cmd,a,part):
     sub = a[0] if a else ""
     market = lab.markets.get(lab.symbol) if lab else None
     if isinstance(exc,FileNotFoundError):
-        return Problem(f"File or folder not found: {exc.filename}",'Check the path and quote filenames containing spaces. Script paths start in the script folder.',a[-1] if a else "")
+        return Problem(f"File or folder not found: {exc.filename}",'Relative paths in scripts start in the script folder.',a[-1] if a else "")
     if isinstance(exc,PermissionError):
         return Problem(f"Access denied: {exc.filename}", "Close the file if another program has it open, or choose a different folder.")
     if isinstance(exc,UnicodeDecodeError):
@@ -124,10 +124,10 @@ def explain(exc,lab,cmd,a,part):
             options += [*market.frame,*market.levels,*market.aliases]
         base = re.sub(r"\d+$","",field)
         if base in catalog(lab.custom) or base in STUDIES:
-            return Problem(f"'{field}' is not on the active chart",f"Run 'add {field}' and check the column names with 'show'. Then retry the rule.",field)
+            return Problem(f"'{field}' is not on the active chart",f"Run 'add {field}'. Check columns with 'show'.",field)
         return unknown("field",field,options,"Use 'show' for columns and levels, or 'vars' for variables.")
     if msg.startswith("Define strategy "):
-        return unknown("strategy",msg.split()[2],lab.rules,"Type 'sr' to list saved strategies or 's NAME' to start one.")
+        return unknown("strategy",msg.split()[2],lab.rules,"List strategies with 'sr'.")
     if msg=="Unknown ticker" or (isinstance(exc,KeyError) and cmd=="stats"):
         return unknown("loaded symbol",sub,lab.markets,"List symbols with 'l' or load prices with 't SYMBOL'.")
     if isinstance(exc,KeyError):
@@ -142,7 +142,7 @@ def explain(exc,lab,cmd,a,part):
     if msg=="Use a provider ticker or file to refresh":
         return Problem(f"{lab.symbol} has no data source to refresh","Use 't SYMBOL' or 'load SYMBOL FILE' before 'refresh' or 'watch'.")
     if msg=="No such study or level" and market:
-        return unknown("study or level",sub,[*market.studies,*market.levels],"Type 'show' to see the current names.")
+        return unknown("study or level",sub,[*market.studies,*market.levels],"List studies and levels with 'show'.")
     if "already exists" in msg:
         return Problem(msg,"Use 'show' to check the existing name, or give the new study a different name with 'as NAME'.",sub)
     if msg.startswith(("No bars for ","No book for ","No quote for ","No tape for ")):
@@ -210,9 +210,9 @@ def explain(exc,lab,cmd,a,part):
     if isinstance(exc,IndexError):
         return Problem("Missing argument or insufficient data","Check the required arguments and the number of loaded bars.",index=len(a))
     if isinstance(exc,KeyboardInterrupt):
-        return Problem("Interrupted","Retry the command when ready.")
+        return Problem("Interrupted","")
     topic = cmd+" "+sub if usage(cmd+" "+sub) else cmd
-    hint = f"Type 'h {topic}' to check the arguments." if usage(topic) else "Type 'h' to list the available commands."
+    hint = f"See 'h {topic}'." if usage(topic) else "See 'h'."
     return Problem(msg or type(exc).__name__,hint,topic=topic)
 
 
@@ -233,7 +233,7 @@ def diagnose(exc,lab,location):
         if missing:
             problem.args = (f"Missing {', '.join(missing)} for '{topic}'",)
     if cmd in ("buy","sell","short","cover") and getattr(exc,"rule_location",None):
-        problem.hint += " To rewrite this rule, use 'cancel' and start the strategy again."
+        problem.hint += " Use 'cancel' to discard the draft."
     return Diagnostic(location,problem,syntax)
 
 

@@ -206,7 +206,7 @@ class Shell:
                     if factory.suffixes:
                         console.label("Fields",", ".join(topic+"_"+k for k in factory.suffixes))
                     if group=="candles":
-                        print("1 = match, 0 = absent. A directional pattern uses -1 for bearish.")
+                        print("1 match, 0 absent, -1 bearish (directional patterns).")
             elif topic in ("poc","profile","vp","volumeprofile"):
                 print(console.help_text(reference("poc" if topic=="poc" else "profile")))
             else:
@@ -228,6 +228,9 @@ class Shell:
             print(MANUAL)
             if not self.batch:
                 webbrowser.open(MANUAL.as_uri())
+        elif cmd=="update":
+            from .updater import update
+            update()
         elif cmd=="setup":
             data.setup(lab.home)
         elif cmd=="paths":
@@ -269,7 +272,7 @@ class Shell:
                 print(lab.symbol,lab.market.source,lab.frame.index[-1])
         elif cmd=="list":
             if not lab.markets:
-                print("No symbols loaded. Try 'm' or 't AAPL'.")
+                print("No symbols loaded.")
             else:
                 console.table(("Symbol","Bars","Source"),[("* "+k if k==lab.symbol else "  "+k,len(v.raw),v.source)
                                                            for k,v in lab.markets.items()])
@@ -280,7 +283,7 @@ class Shell:
             seconds = float(sub or 30)
             if not math.isfinite(seconds) or seconds<1 or self.batch:
                 raise ValueError("Interactive watch requires at least one second")
-            print("Polling. Ctrl+C stops.")
+            print(f"Watching {lab.symbol}  |  Ctrl+C to stop")
             while True:
                 lab.refresh()
                 print(lab.symbol,lab.frame.index[-1],fmt(lab.frame.close.iloc[-1]))
@@ -502,7 +505,7 @@ class Shell:
             self.draft = dict(name=a[-1],**{key:[] for key in self.rule_sources})
         elif cmd=="strategies":
             if not lab.rules:
-                print("No saved strategies. Type 's trend' to start one.")
+                print("No saved strategies.")
             for name,rules in lab.rules.items():
                 print(console.style(name))
                 for side,conditions in rules.items():
@@ -608,9 +611,9 @@ class Shell:
             words = [*COMMANDS,*catalog(self.lab.custom),*LEVELS,"if","crossup","crossdown","lag","level"]
             prompt = PromptSession(history=FileHistory(str(self.lab.home/"history")),
                                    completer=WordCompleter(words,ignore_case=True),complete_while_typing=False)
-            print(console.style("\nQuantLab 1","title")+"  "+console.style(data.config(self.lab.home)["provider"].upper(),"bold"))
-            print("  m  demo    il  indicators    h  help    n  manual    q  exit")
-            print(console.style("  Paste lines and press Enter. Tab completes a command.\n","quiet"))
+            from . import __version__
+            print(console.style("\nQuantLab "+__version__,"title")+"  "+console.style(data.config(self.lab.home)["provider"].upper(),"bold"))
+            print("  m  demo    il  indicators    h  help    n  manual    q  exit\n")
         while not self.done:
             try:
                 if tty:
@@ -642,7 +645,7 @@ class StartupParser(argparse.ArgumentParser):
             token = option[1].split("/")[-1] if option else ""
             issue = Problem(message,"Run 'quantlab --help' to see the startup options.",token)
         line = "quantlab "+token
-        report(Diagnostic(("startup",1,line,0,line,"",[]),issue,"quantlab [FILE.ql1] [-c COMMAND] [-b] [-e] [-s] [-H DIR]"))
+        report(Diagnostic(("startup",1,line,0,line,"",[]),issue,"quantlab [FILE.ql1 | update] [-c COMMAND] [-b] [-e] [-s] [-H DIR]"))
         self.exit(2)
 
 
@@ -650,13 +653,24 @@ def main(argv=None):
     if hasattr(sys.stdout,"reconfigure") and not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding="utf-8")
     parser = StartupParser(prog="quantlab")
-    parser.add_argument("file",nargs="?")
-    parser.add_argument("-c","--command")
+    parser.add_argument("file",nargs="?",metavar="FILE.ql1 | update",help="run a script or install the latest release")
+    parser.add_argument("-c","--command",help="run commands after the script")
     parser.add_argument("-b","--batch",action="store_true",help="exit after running, do not launch viewers")
     parser.add_argument("-s","--setup",action="store_true",help="configure market data and exit")
-    parser.add_argument("-H","--home",type=Path,help="override QuantLab 1 user state root")
+    parser.add_argument("-H","--home",type=Path,help="use a different data directory")
     parser.add_argument("-e","--example",action="store_true",help="run the bundled offline lesson")
     args = parser.parse_args(argv)
+    if args.file=="update":
+        if args.command or args.setup or args.example:
+            parser.error("update cannot be combined with --command, --setup or --example")
+        from .updater import update
+        try:
+            update()
+            return 0
+        except (Exception,KeyboardInterrupt) as exc:
+            from .diagnostics import report
+            report(exc,command="quantlab update")
+            return 1
     app = None
     rc = 0
     try:

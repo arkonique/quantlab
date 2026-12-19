@@ -48,6 +48,27 @@ def _load():
         return None
 
 
+def release_for_update():
+    """Let pip replace a loaded Windows DLL without leaving a locked backup."""
+    if os.name!="nt" or not _load.cache_info().currsize:
+        return True
+    import gc
+    import weakref
+    from _ctypes import FreeLibrary
+
+    lib = _load()
+    if lib is None:
+        return True
+    # ctypes caches function objects on the DLL. Wait for that cycle to be
+    # collected, never unload a library still referenced by a calculation.
+    close = weakref.finalize(lib,FreeLibrary,lib._handle)
+    close.atexit = False
+    _load.cache_clear()
+    del lib
+    gc.collect()
+    return not close.alive
+
+
 def _library():
     return None if os.getenv("QUANTLAB1_ENGINE","").lower()=="python" else _load()
 

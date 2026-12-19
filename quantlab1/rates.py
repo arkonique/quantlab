@@ -36,8 +36,7 @@ def fraction(token, name, *, bare="percent", scale=1):
     divisor = {"percent":100,"bps":10000,"fraction":1}[bare]
     result = value/divisor
     warn(f"{name} {token} has no % sign. Using {result*100:g}%"
-         + (" (legacy basis points)." if bare=="bps" else " (legacy fraction)." if bare=="fraction" else ".")
-         + f" Write {result*100:g}% to make the unit explicit.")
+         + (" (legacy basis points)." if bare=="bps" else " (legacy fraction)." if bare=="fraction" else "."))
     return value*(scale/divisor) if scale!=1 else result
 
 

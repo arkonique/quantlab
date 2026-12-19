@@ -17,30 +17,31 @@ class Entry(NamedTuple):
 
 GROUPS = {
     "Shell and variables": [
-        Entry("h", "help [TOPIC]", "List commands. Use help TOPIC for a command or shortcut and help i CODE for a study."),
+        Entry("h", "help [TOPIC]", "Command syntax. Try h ticker, h i ema or h all."),
         Entry("n", "manual", "Open the PDF manual. In batch mode, print its location."),
-        Entry("su", "setup", "Select providers, set their priority and enter credentials."),
+        Entry("su", "setup", "Set provider priority and API keys."),
+        Entry("up", "update", "Install the latest stable release from GitHub. Takes effect next session."),
         Entry("pa", "paths", "List the data directories, manual location and active calculation engine."),
         Entry("j", "run FILE.ql1", "Execute a file in the current session. Resolve relative paths from the file's directory."),
-        Entry("q", "exit", "End the session. Unsaved definitions and loaded data are discarded."),
+        Entry("q", "exit", "Close the session."),
         Entry("d", "define NAME = VALUE", "Bind a name to a value or a formula evaluated against the active symbol."),
-        Entry("v", "vars [NAME]", "Display one variable or all variables. Series display the last five values."),
+        Entry("v", "vars [NAME]", "Show variables and the last five values of each series."),
         Entry("ud", "undef NAME", "Delete a variable."),
     ],
     "Prices and returns": [
-        Entry("m", "demo [BARS] [SEED]", "Generate BARS simulated daily observations for DEMO. Defaults to 320 bars and seed 42."),
+        Entry("m", "demo [BARS] [SEED]", "Simulate daily prices for DEMO (320 bars, seed 42)."),
         Entry("f", "load SYMBOL FILE", "Read a CSV or XLSX file and make SYMBOL active."),
-        Entry("t", "ticker SYMBOL[:INTERVAL[:COUNT]]", "Fetch a symbol and make it active. Defaults to 250 daily bars."),
+        Entry("t", "ticker SYMBOL[:INTERVAL[:COUNT]]", "Load prices and select the symbol (default 250 daily bars)."),
         Entry("t", "ticker SYMBOL:START:END[:INTERVAL]", "Fetch bars between ISO dates, e.g. t AAPL:2025-01-02:2025-02-01:1d."),
-        Entry("l", "list", "List loaded symbols, bar counts and sources. An asterisk marks the active symbol."),
+        Entry("l", "list", "Loaded symbols, bar counts and sources. * marks the active symbol."),
         Entry("u", "use SYMBOL", "Select a loaded symbol and restore its chart."),
         Entry("so", "sources", "List providers in search order and the data each can supply."),
-        Entry("rq", "request", "Show source settings and the source and timestamp of the latest bar."),
+        Entry("rq", "request", "Provider settings, latest bar time and source."),
         Entry("r", "refresh", "Reload the active symbol, recalculate studies and redraw linked charts."),
         Entry("w", "watch [SECONDS] [RULE] [QTY]", "Refresh every SECONDS (default 30). With RULE, run a paper step after each refresh. Ctrl+C stops polling."),
-        Entry("p", "print [N]", "Print the last N bars and their indicator values. The default is 5."),
-        Entry("rt", "returns [N]", "Print simple and log returns for the last N intervals. The default is 10."),
-        Entry("pe", "periods N", "Set bars per year for statistics, backtests and simulations. The default is 252."),
+        Entry("p", "print [N]", "Latest bars and indicator values (default 5)."),
+        Entry("rt", "returns [N]", "Simple and log returns (default 10 intervals)."),
+        Entry("pe", "periods N", "Bars per year for statistics, backtests and simulations (default 252)."),
         Entry("z", "stats [SYMBOL] [WEIGHT] [LAG]", "Compute return statistics. With a second symbol, use matching timestamps. WEIGHT applies to the active symbol (default 0.5). LAG defaults to 1."),
     ],
     "Indicators and price levels": [
@@ -50,12 +51,12 @@ GROUPS = {
         Entry("sh", "show", "List active studies, output columns, profile settings and price levels."),
         Entry("rm", "remove NAME [--all]", "Remove a study by name or number, a level, a chart layer or the book. Use --all with a study code to remove every instance."),
         Entry("cl", "clear", "Remove all studies, the profile and POC. Retain price levels."),
-        Entry("sp", "add support PRICE [NAME]", "Draw support at PRICE. The default name is support."),
-        Entry("rs", "add resistance PRICE [NAME]", "Draw resistance at PRICE. The default name is resistance."),
-        Entry("en", "add entry PRICE [NAME]", "Mark an entry price. This command places no order."),
-        Entry("gt", "add target PRICE [NAME]", "Mark a target price. The default name is target."),
+        Entry("sp", "add support PRICE [NAME]", "Draw a support line."),
+        Entry("rs", "add resistance PRICE [NAME]", "Draw a resistance line."),
+        Entry("en", "add entry PRICE [NAME]", "Mark an entry price without placing an order."),
+        Entry("gt", "add target PRICE [NAME]", "Mark a profit target."),
         Entry("sl", "add stoploss PRICE [NAME]", "Mark a stop price. A strategy must refer to the level explicitly to act on it."),
-        Entry("lv", "add level NAME PRICE", "Create a horizontal line or change the price of an existing named line."),
+        Entry("lv", "add level NAME PRICE", "Draw or move a named horizontal line."),
     ],
     "Quotes, depth and trades": [
         Entry("qt", "quote", "Request the current best bid and ask."),
@@ -102,8 +103,8 @@ GROUPS = {
         Entry("pr", "paper reset CASH confirm", "Delete positions and trade history and set the account balance to CASH."),
     ],
     "Costs and margin": [
-        Entry("co", "costs [FEE SLIP SPREAD [COMMISSION [INTEREST [BORROW]]]]", "Use % for rates. Bare execution rates retain basis points. Use named settings for leverage and margin."),
-        Entry("co", "costs NAME=VALUE [NAME=VALUE ...]", "Update any settings together, e.g. costs fee=1 interest=6% leverage=2."),
+        Entry("co", "costs [FEE SLIP SPREAD [COMMISSION [INTEREST [BORROW]]]]", "Show or set costs. SLIP, SPREAD and COMMISSION default to basis points without a % sign."),
+        Entry("co", "costs NAME=VALUE [NAME=VALUE ...]", "Set costs and margin together, e.g. costs fee=1 interest=6% leverage=2."),
         Entry("cr", "costs reset", "Restore zero costs, 1x leverage and 25% maintenance."),
         Entry("fe", "fee [AMOUNT]", "Fixed cash cost per fill, e.g. fee 1.50."),
         Entry("si", "slippage [RATE]", "One-way execution cost, e.g. slippage 0.02% or slippage 2bps."),
@@ -129,8 +130,8 @@ GROUPS = {
     ],
     "Charts and files": [
         Entry("c", "chart [FILE]", "Open a linked chart or save a snapshot to FILE. In text mode, redraw the chart."),
-        Entry("ca", "chart ascii", "Render one chart using ASCII characters."),
-        Entry("cu", "chart unicode", "Render one chart using Unicode characters."),
+        Entry("ca", "chart ascii", "ASCII chart for this call only."),
+        Entry("cu", "chart unicode", "Unicode chart for this call only."),
         Entry("as", "ascii", "Select ASCII output for charts and reports. Charts redraw when data changes."),
         Entry("un", "unicode", "Select Unicode output for charts and reports. Charts redraw when data changes."),
         Entry("br", "browser", "Return to browser output. Run chart to open a linked view."),
@@ -171,18 +172,21 @@ def expand(word, args):
 def reference(topic=""):
     words = topic.lower().split()
     topic = " ".join([ALIASES.get(words[0], words[0]), *words[1:]]) if words else ""
+    if topic=="paste":
+        return "  Earlier commands stay in effect if a later line fails."
     lines = []
     for group, rows in GROUPS.items():
-        matches = [row for row in rows if not topic or row.command == topic
+        matches = [row for row in rows if topic in ("","all") or row.command == topic
                    or row.command.startswith(topic+" ")]
         if matches:
             lines.append("\n  "+group.upper())
             for short, usage, desc in matches:
-                lines.extend([f"  {short:<3} {usage}", indent(fill(desc, width=72), "      ")])
+                lines.append(f"  {short:<3} {usage}")
+                if topic:
+                    lines.append(indent(fill(desc, width=72), "      "))
     if not topic:
-        lines.insert(0, "  SHORTCUTS   Use the letters on the left in place of command words.\n              For example, sl 95 means add stoploss 95. Use h sl for help.")
+        lines.append("\n  h COMMAND    h i INDICATOR    h all")
+    elif topic=="all":
         other = ", ".join(f"{alias} = {cmd}" for alias,cmd in LEGACY.items())
-        lines.append(indent(fill("Other spellings   "+other, width=76), "  "))
-    if not topic or topic=="paste":
-        lines.append("\n  Paste multiple lines and press Enter. The first error stops the block.")
+        lines.append(indent(fill("Aliases   "+other, width=76), "  "))
     return "\n".join(lines)

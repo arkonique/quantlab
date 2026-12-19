@@ -75,7 +75,7 @@ def indicators(items, aliases, category):
     if category=="groups":
         counts["overlays"] = 2
         table(("Category","Studies","Browse"),[(k,n,"il "+k) for k,n in sorted(counts.items())])
-        label(f"{len(items)} studies + 2 chart layers", " |  il SEARCH  |  h i CODE for full details",role="quiet")
+        label(f"{len(items)} studies + 2 chart layers",role="quiet")
         return
     rows = []
     for key,(group,factory) in sorted(items.items(),key=lambda item:(item[1][0],item[0])):
@@ -92,7 +92,7 @@ def indicators(items, aliases, category):
     if not rows:
         raise ValueError(f"Unknown indicator category {category}")
     table(("Code","Category","Indicator"),rows)
-    label(f"{len(rows)} indicator"+("s" if len(rows)!=1 else ""), " |  h CODE for parameters  |  a CODE to add",role="quiet")
+    label(f"{len(rows)} indicator"+("s" if len(rows)!=1 else ""),role="quiet")
 
 
 def metrics(values, title=None):

@@ -11,7 +11,7 @@ COST_FIELDS = ("fee","slippage","spread","commission","interest","borrow","lever
 
 _BOUNDS = {
     **dict.fromkeys(COST_FIELDS,(0,1)), "margin":(0,2),
-    **dict.fromkeys("exit manual setup paths list refresh sources request show clear cancel strategies ascii unicode browser".split(), (0,0)),
+    **dict.fromkeys("exit manual setup update paths list refresh sources request show clear cancel strategies ascii unicode browser".split(), (0,0)),
     **dict.fromkeys("run undef use periods strategy".split(), (1,1)),
     **dict.fromkeys("vars print returns report".split(), (0,1)),
     "indicators":(0,20), "profile":(0,6), "poc":(0,6),
@@ -33,7 +33,7 @@ def check(cmd,a,sub):
         topic = "paper "+sub
         if sub=="reset" and (len(a)!=3 or a[-1]!="confirm"):
             raise Problem("Paper reset requires a cash amount and explicit confirmation",
-                          "This deletes the positions and trade history. Only append confirm if you intend to erase them.",
+                          "Adding 'confirm' deletes all positions and trade history.",
                           index=2,topic=topic)
         bounds = _PAPER[sub]
     elif cmd=="output" and sub.lstrip("-") in ("chart","dataframe"):
@@ -79,8 +79,13 @@ def check(cmd,a,sub):
         count = lo-len(a)
         suffix = "" if count==1 else "s"
         raise Problem(f"'{topic}' is missing {count} required argument{suffix}",
-                      "Fill in the required values shown below. Brackets mark optional arguments.",
+                      f"See 'h {topic}' for arguments.",
                       index=len(a),topic=topic)
     if len(a)>hi:
-        hint = 'Put paths containing spaces in double quotes.' if cmd in ("run","load","chart","output","report","book","tape") else "Remove the extra argument or start a new command on the next line."
+        if cmd in ("run","load","chart","output","report","book","tape"):
+            hint = "Quote paths containing spaces."
+        elif hi:
+            hint = f"Expected at most {hi} argument{'' if hi==1 else 's'}."
+        else:
+            hint = f"'{topic}' takes no arguments."
         raise Problem(f"Unexpected argument '{a[hi]}' for '{topic}'",hint,index=hi,topic=topic)

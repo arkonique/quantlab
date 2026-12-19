@@ -2,16 +2,16 @@
 
 ## Installation
 
-Extract the setup ZIP into a directory you can write to. Open a terminal in that directory and run the command for your operating system.
+From the extracted setup folder, run the installer for your system.
 
     Windows         .\install.cmd
     macOS or Linux  sh install.sh
 
-The installer downloads the required packages and a private copy of Python if needed. For the examples in this guide, choose 4 (Offline) at the provider prompt. Use `setup` later to change providers.
+The installer includes a private Python environment. Choose 4 (Offline) for the examples in this chapter. The `setup` command changes providers later.
 
-On an existing installation, choose 1 (Update), 2 (Remove) or 3 (Cancel). Enter cancels. Removal asks for confirmation. Both update and removal keep your settings, indicators, reports and paper trades.
+Start QuantLab with `quantlab` in a new terminal. For future releases, run `quantlab update` or use `up` at the QuantLab prompt. The next session uses the new version.
 
-Open a new terminal, run `quantlab` and paste the commands below at the `quantlab>>` prompt.
+On versions before 1.5, run the new installer and choose 1 (Update). Option 2 (Remove) keeps your settings, indicators, reports and paper account. Option 3 cancels.
 
 ## A chart from simulated prices
 
@@ -20,26 +20,24 @@ Open a new terminal, run `quantlab` and paste the commands below at the `quantla
     print 1
     chart unicode
 
-The `demo` command creates 320 daily bars for a symbol called DEMO. The seed, 42, fixes the sequence of prices. The last close is 113.81 and the 20-day exponential moving average is 110.05, rounded to two decimals.
-
-The `print` command includes the values used to draw the chart. In this example the last column is `ema20`. A strategy can use that column by name.
+With seed 42, the last of the 320 simulated daily bars closes at 113.81. Its 20-day exponential moving average is 110.05. The column name `ema20` also works in strategy rules.
 
 ## Command shortcuts
 
-The same session takes four short commands. Before repeating the example, remove the average with `rm ema20` or start a new session.
+The same example in short form
 
     m 320 42
     a ema20
     p1
     cu
 
-Press Tab to complete a command or the Up arrow to recall an earlier line. Enter `h` for the command list or `help ticker` for the arguments to one command.
+`h` lists commands. For a single entry, use `h ticker` or `h t`. The full reference is available with `h all`.
 
-The exit command (q) ends the session. Provider settings and the paper account persist. To recreate a chart or strategy in a later session, save its commands in a script.
+Provider settings and the paper account persist after `q`. Save chart and strategy commands in a .ql1 file to reuse them.
 
 # The shell and script files
 
-A .ql1 file contains the same commands as the interactive shell. QuantLab reads the file from top to bottom. A semicolon separates commands on one line. Outside quotation marks, # begins a comment.
+Scripts use shell syntax. A semicolon separates commands on one line. Outside quotes, # starts a comment.
 
 ## Running a file
 
@@ -62,11 +60,11 @@ Save the following commands in a UTF-8 text file named `trend.ql1`. The strategy
     backtest trend 10000
     report trend.html
 
-From the operating system terminal, run the following command in the directory that contains the file.
+Run the script from its directory.
 
     quantlab trend.ql1
 
-The script writes `trend.html` beside `trend.ql1` and leaves the prompt open. Enter `signals trend 3` to display the last three pairs of signals.
+The report appears beside `trend.ql1`. The session stays open for queries such as `signals trend 3`.
 
 ## Batch execution
 
@@ -76,11 +74,11 @@ QuantLab runs the file, executes the command following -c and exits. The exit st
 
 ## Running a file in an existing session
 
-`run trend.ql1` executes the script in the current session. If `ema20` already exists on DEMO, the second attempt to add it fails. A script or pasted block stops at the first error. Earlier commands remain in effect. Use `cancel` to discard an incomplete strategy.
+`run trend.ql1` uses the current session. If a rule fails, earlier changes remain in effect. Use `cancel` to discard an unfinished strategy.
 
 # Market data providers
 
-Run `setup` to change the provider search order. Enter one or more numbers separated by commas. For example, 5,6,1 gives priority to Interactive Brokers, followed by Databento and Yahoo Finance. Choose Offline by itself.
+In `setup`, the order 5,6,1 tries Interactive Brokers first, then Databento and Yahoo Finance. Offline works alone.
 
 1  Yahoo Finance | Price bars and, where available, the best bid and ask. No key required.
 2  Twelve Data | Price bars. Enter the API key at the setup prompt.
@@ -141,7 +139,7 @@ The first simple return is 56 / 55.5 - 1, or about 0.90%. The log return is ln(5
 
 With AAPL and MSFT loaded at the same interval, select AAPL and run `stats MSFT 0.60 1`. QuantLab matches timestamps before computing returns. The portfolio volatility uses 60% AAPL and 40% MSFT. The final argument sets the lag for autocorrelation to one bar.
 
-The command `periods 252` sets the annualization factor to 252 observations per year. For intraday data, specify the number of bars per year for the trading schedule you use.
+`periods` sets the number of bars per year for annualized figures. The default is 252.
 
 # Charts and indicators
 
@@ -629,7 +627,7 @@ QuantLab calls `compute` again when the data changes and during permutation test
 
 ## State directory
 
-The `paths` command prints the directories for settings, indicator scripts and reports, the location of the manual and the active calculation engine.
+`paths` lists the state directory, indicator and report folders, manual and active calculation engine.
 
 Windows | %LOCALAPPDATA%\QuantLab1\state
 macOS | ~/Library/Application Support/QuantLab1/state

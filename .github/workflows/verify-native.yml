@@ -67,6 +67,24 @@ jobs:
             dist/QuantLab1-Manual.pdf
             dist/SHA256SUMS.txt
           if-no-files-found: error
+      - name: Build a disposable older version for the updater test
+        shell: python
+        run: |
+          from pathlib import Path
+          import shutil,subprocess,sys,tempfile
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              for folder in ('core','quantlab1'):
+                  shutil.copytree(folder,root/folder)
+              shutil.copy2('README.md',root)
+              for name in ('pyproject.toml','quantlab1/__init__.py'):
+                  (root/name).write_text(Path(name).read_text().replace('1.5.0','0.0.0'))
+              subprocess.run([sys.executable,'-m','pip','wheel',tmp,'--no-deps','--no-build-isolation','-w','fixture'],check=True)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-fixture
+          path: fixture/*.whl
+          if-no-files-found: error
   install:
     needs: bundle
     strategy:
@@ -86,6 +104,10 @@ jobs:
         with:
           name: release-files
           path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-fixture
+          path: fixture
       - name: Test setup in a path with spaces and no working Python launchers
         shell: python
         run: |
@@ -96,7 +118,7 @@ jobs:
               sha,name=line.split()
               file=assets/name
               assert hashlib.sha256(file.read_bytes()).hexdigest()==sha
-          name='QuantLab1-1.4.1-setup.zip'
+          name='QuantLab1-1.5.0-setup.zip'
           home=Path(os.environ['RUNNER_TEMP'])/'Trial User'
           folder=home/'Extracted Setup'
           blockers=home/'blocked'
@@ -138,7 +160,13 @@ jobs:
           assert 'Updating' in run(cmd,'1\n',capture=True)
           assert settings.read_bytes()==saved
           py=root/'venv'/('Scripts/python.exe' if win else 'bin/python')
-          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.4.1"'])
+          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.5.0"'])
+          old=next(Path('fixture').resolve().glob('*.whl'))
+          wheel=next(assets.resolve().glob('*.whl'))
+          run([py,'-I','-m','pip','install','--no-deps',old])
+          run([py,'-I',Path('tools/check_update.py').resolve(),wheel])
+          run([py,'-I','-c','import quantlab1; assert quantlab1.__version__=="1.5.0"'])
+          assert settings.read_bytes()==saved
           if win:
               import winreg
               with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment') as key:

@@ -1,20 +1,29 @@
 # QuantLab 1
 
-A command shell and Python SDK for plotting market data, writing indicator rules, testing them and recording simulated orders. The original QuantLab indicator classes live in `core/indicators`. The shell and library share one `quantlab1.Lab` session model. No mode switch is required.
+QuantLab is a terminal and Python SDK for charting, backtesting and paper trading.
 
 ## Install
 
-Extract the **setup ZIP**. No prior Python installation is needed. From the extracted directory, run `.\install.cmd` in PowerShell or CMD, or `sh install.sh` on macOS or Linux. The same commands work in a source checkout. A fresh setup downloads a private [Astral CPython 3.13.18 build](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) and verifies its SHA-256 before extraction. No system Python changes or administrator access are needed. If QuantLab is already installed, the installer offers **1 Update**, **2 Remove** and **3 Cancel**. Enter cancels without changing the installation.
+Extract the [latest setup ZIP](https://github.com/arkonique/quantlab/releases/latest) and run the installer from that folder.
 
-Internet access is required. The scripts cover x86-64 and ARM64 on modern Windows with PowerShell and tar, macOS, and glibc Linux with curl or wget, tar and sha256sum or shasum. Package availability depends on your platform. To use your own Python 3.11+ instead, run `python install.py` with venv and pip available.
+| Platform | Command |
+| --- | --- |
+| Windows (PowerShell or CMD) | `.\install.cmd` |
+| macOS or Linux | `sh install.sh` |
 
-The installer creates an isolated Python environment, places `quantlab`, `quantlab1` and `ql1` launchers on your user PATH, then asks for your preferred data feed. Open a new terminal after installation and type `quantlab`. `python install.py --no-path` leaves PATH unchanged. Use `--no-setup` to skip the provider menu on a fresh install.
+Choose a data provider, then run `quantlab` in a new terminal. The installer downloads and verifies a private [Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). It supports x86-64 and ARM64 on Windows, macOS and glibc Linux. No administrator access, Git or system Python required.
 
-To upgrade, run the installer from the new ZIP and choose **Update**. Your provider settings stay in place. Run `setup` in the shell to change them. **Remove** asks for confirmation, then removes the three launchers, the managed environment, the bundled Python runtime and the PATH entry added by the installer. It keeps your settings, saved credentials, custom indicators, reports and paper trades. Close QuantLab before removal and open a new terminal afterward.
+## Updates and removal
 
-For unattended use, append `--update` or `--remove` to the installer command. Both require an existing managed installation. **`--remove` skips confirmation.** A separate SDK installed with pip is unaffected.
+Run `quantlab update` in a terminal or `update` (`up`) at the QuantLab prompt. QuantLab checks the latest stable GitHub release, verifies the wheel's SHA-256 digest and installs it in the current environment. The next session uses the new version.
 
-To use the SDK in an existing Python environment, run `python -m pip install .` from source or `python -m pip install quantlab1-1.4.1-py3-none-any.whl` from the installer folder. Then run `python -m quantlab1 --setup`. The installer also prints the path to its own SDK interpreter.
+**Coming from 1.4.1 or earlier?** Run the new installer once and choose **1 Update**. The installer also offers **2 Remove** and **3 Cancel**. Removal asks for confirmation and keeps your settings, credentials, custom indicators, reports and paper account.
+
+Installer flags include `--no-path`, `--no-setup`, `--update` and `--remove`. The last two require an existing installation and skip the menu. **`--remove` skips confirmation.**
+
+## Python installations
+
+With Python 3.11+, `python install.py` creates the same managed environment. For the SDK in your own virtual environment, run `python -m pip install quantlab1-1.5.0-py3-none-any.whl` from the extracted folder or `python -m pip install .` from source. Configure feeds with `python -m quantlab1 --setup`. Source checkouts and system Python installations use their own update process.
 
 ## Calculation engine
 
@@ -32,13 +41,7 @@ ql1 examples/liquidity.ql1
 ql1 --batch -c "demo; add ema20; chart demo.html"
 ```
 
-Paste a whole command block, including an indented strategy, and press Enter. Each line runs in sequence. The first error stops the block and gives its line number. Commands already run stay in effect.
-
-At the `quantlab>>` prompt, type `il` for the indicator table, `il trend` to filter by category or `h ema` to check parameters. Colors are automatic in compatible terminals. Set `NO_COLOR=1` to disable them. Redirected output stays plain.
-
-When a command fails, QuantLab points to the source line and column. For example, `a emma20` suggests `ema20`. QuantLab leaves the correction to you. A failed paste or script stops at the first error and keeps the preceding changes.
-
-Every shell command has a one- or two-letter shortcut. The [manual](quantlab1/QuantLab1-Manual.pdf) opens with the guide. Appendix A lists the indicators and Appendix B gives the syntax, shortcuts and meaning of each command. Use `h sl` to look up a shortcut or `h add stoploss` to look up the full command.
+Use `il` for indicators, `il trend` for a category and `h i ema` for parameters. The [manual](quantlab1/QuantLab1-Manual.pdf) includes the indicator directory and command reference.
 
 ```text
 m 320 42
@@ -56,9 +59,11 @@ bt trend 10000
 rp trend.html
 ```
 
-Here `b` and `x` mean `buy if` and `sell if`. For a simulated order, use `pb` or `px` followed by the quantity. The short forms work in scripts and multiline pastes.
+`b` and `x` are short for `buy if` and `sell if`. For paper orders, use `pb` or `px` followed by the quantity.
 
-In the shell, `help` lists commands, `help risk` filters them and `manual` opens the [PDF reference](quantlab1/QuantLab1-Manual.pdf). Try the [offline strategy script](quantlab1/lesson.ql1) and [Python example](examples/sdk.py). A .ql1 file runs on startup and leaves the session interactive unless you supply --batch or use exit. Commands that take paths resolve them relative to the current script.
+`help` lists command syntax. `help risk` and `h sl` show details for a command or shortcut. `help all` prints the full reference. Set `NO_COLOR=1` to disable terminal colors.
+
+[Strategy script](quantlab1/lesson.ql1) | [Python example](examples/sdk.py)
 
 ```text
 demo
@@ -89,7 +94,7 @@ chart unicode
 
 ## Short sales, leverage and costs
 
-Run `quantlab examples/margin.ql1` for a complete offline example. This shorter version sets just the financing terms and the strategy.
+`quantlab examples/margin.ql1` runs the full example offline.
 
 ```text
 demo 320 42
