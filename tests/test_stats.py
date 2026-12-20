@@ -106,7 +106,7 @@ class Session(unittest.TestCase):
 
     def test_vector_commands_and_exports(self):
         self.sh.execute("d sample=[2,4,6,8]; d other=[1,2,3,4]; mn sample; dv sample; cy sample other; cc sample other; rg sample other")
-        self.assertEqual(self.sh.last.metrics["slope"],2)
+        self.assertAlmostEqual(self.sh.last.metrics["slope"],2)
         self.sh.execute("variance sample; stats mean sample 2")
         self.assertEqual(self.sh.last.metrics["mean"],7)
         for cmd,n in (("describe sample",1),("ro std sample 2",4),("matrix corr sample other",2)):

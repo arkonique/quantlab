@@ -152,9 +152,9 @@ With AAPL and MSFT loaded at the same interval, select AAPL and run `stats MSFT 
     std returns 20
     quantile rsi14 90% 60
 
-The mean uses 20 closing prices. The standard deviation uses 20 simple returns, which require 21 prices. The last command gives the 90th percentile of the last 60 RSI readings.
+The standard deviation uses 20 returns, or 21 prices. The quantile uses the last 60 RSI readings.
 
-A single value of 0.01 in `returns` represents a 1% gain. Use `logreturns` for log changes. Statistics omit missing values and use the latest N complete observations. Variance, covariance and standard deviation use n - 1.
+`returns` and `logreturns` are fractions. N selects the last N complete observations. Sample variance, covariance and standard deviation use n - 1.
 
 ## Comparing two symbols
 
@@ -163,7 +163,7 @@ A single value of 0.01 in `returns` represents a 1% gain. Use `logreturns` for l
     regress AAPL MSFT 60
     matrix corr AAPL MSFT SPY 60
 
-These commands assume the symbols are loaded. A bare symbol means simple returns. QuantLab matches price timestamps before computing returns, so both changes span the same dates. A matrix uses dates common to all symbols. For price levels, use `corr AAPL.close MSFT.close 60`.
+A loaded symbol means simple returns. QuantLab matches timestamps across all symbols before computing returns. For price levels use `corr AAPL.close MSFT.close 60`.
 
 In `regress AAPL MSFT 60`, AAPL is the response and MSFT the predictor. The slope equals `beta AAPL MSFT 60`. The intercept is per observation.
 
@@ -173,15 +173,14 @@ In `regress AAPL MSFT 60`, AAPL is the response and MSFT the predictor. The slop
     report volatility.csv
     define baseline = mean(close,20)
 
-Each rolling value requires a complete window ending at that bar. The shell shows the last five rows. The CSV contains the entire series, including blank warm-up rows. A rule can use `baseline` without reading future prices.
+Windows end at the current bar. The shell shows five rows. The CSV includes the full series. Rules can use `baseline` as a trailing average.
 
 ## Numeric vectors
 
     define sample = [2, 4, 6, 8]
-    mean sample
-    variance sample
+    mean sample; variance sample
 
-The mean is 5. The squared deviations total 20, so the sample variance is 20 / 3. Vectors pair by position and must have equal lengths. Use `h stats` for the full command list.
+The mean is 5. Sample variance is 20 / 3. Vectors pair by position and must have equal lengths.
 
 # Charts and indicators
 

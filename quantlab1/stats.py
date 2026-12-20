@@ -41,7 +41,7 @@ def _sample(values, window=None, *, complete=True):
             s = pd.Series(arr)
         if s.dtype.kind not in "biuf":
             raise ValueError("Statistics require numeric data")
-        columns.append(s.astype(float,copy=False))
+        columns.append(s if s.dtype==np.dtype(float) else s.astype(float))
     if not any(dated) and len({len(x) for x in columns})>1:
         raise ValueError("Vectors must have equal lengths")
     data = pd.concat(columns,axis=1,join="inner",ignore_index=True)
@@ -115,7 +115,7 @@ def calculate(metric,*values,window=None,lag=1,q=.5):
     x = data[0]
     result = _one(metric,x,lag,q) if size==1 else _pair(metric,x,data[1])
     if not np.isfinite(result):
-        minimum = {"skew":3,"kurtosis":4,"autocorr":lag+2}.get(metric,2)
+        minimum = lag+2 if metric=="autocorr" else {"skew":3,"kurtosis":4}.get(metric,2)
         if len(x)<minimum:
             raise ValueError(f"{metric} needs at least {minimum} observations, got {len(x)}")
         raise ValueError(f"{metric} is undefined for constant data or zero variance")
