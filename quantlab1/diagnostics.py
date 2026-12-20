@@ -106,6 +106,11 @@ def explain(exc,lab,cmd,a,part):
         return Problem(f"Invalid expression: {exc.msg}", "Check parentheses and both sides of the comparison. Use 'and' or 'or' to join conditions.",token or bad)
     if isinstance(exc,AttributeError) and cmd in ("book","tape"):
         return Problem(f"Invalid {cmd} file","Use CSV columns side, price and size. Side should be "+("bid or ask." if cmd=="book" else "buy or sell."),sub)
+    if msg.startswith("Unknown loaded symbol "):
+        return Problem(msg,"Load both symbols first. Use 'list' for loaded symbols.")
+    if cmd in ("rolling","matrix","regress","describe","stats","corr","cov","spearman","r2","beta") and (
+            "observations" in msg or "matching finite" in msg or "constant data" in msg):
+        return Problem(msg,"Check overlapping dates, indicator warm-up and the requested window.")
     if msg.startswith("Unknown command "):
         word = part.split()[0]
         return unknown("command",word,[k for k in COMMANDS if len(k)>2],"Use 'h' to list commands.")

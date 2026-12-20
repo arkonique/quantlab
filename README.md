@@ -23,7 +23,7 @@ Installer flags include `--no-path`, `--no-setup`, `--update` and `--remove`. Th
 
 ## Python installations
 
-With Python 3.11+, `python install.py` creates the same managed environment. For the SDK in your own virtual environment, run `python -m pip install quantlab1-1.5.0-py3-none-any.whl` from the extracted folder or `python -m pip install .` from source. Configure feeds with `python -m quantlab1 --setup`. Source checkouts and system Python installations use their own update process.
+With Python 3.11+, `python install.py` creates the same managed environment. For the SDK in your own virtual environment, run `python -m pip install quantlab1-1.6.0-py3-none-any.whl` from the extracted folder or `python -m pip install .` from source. Configure feeds with `python -m quantlab1 --setup`. Source checkouts and system Python installations use their own update process.
 
 ## Calculation engine
 
@@ -91,6 +91,42 @@ bboot 5 1000 252 42
 mc log 0.025% 1.2%
 chart unicode
 ```
+
+## Statistics
+
+```text
+demo 320 42
+add rsi14
+describe returns
+mean close 20
+std returns 20
+quantile rsi14 90% 60
+corr close volume 60
+rolling std returns 20
+report volatility.csv
+```
+
+Use `h stats` for the directory. A trailing number selects the latest N complete observations. Scalars skip non-finite values. Rolling calculations require N consecutive rows. Sample variance, covariance and standard deviation use n - 1. Returns are fractions per bar.
+
+With AAPL, MSFT and SPY loaded, `matrix corr AAPL MSFT SPY 60` compares returns over 60 common intervals. QuantLab aligns prices before taking returns. Use `corr AAPL.close MSFT.close 60` for price levels. In `regress AAPL SPY`, AAPL is the response and SPY the predictor.
+
+The statistics commands also accept numeric vectors. In a strategy, `define slow = mean(close,20)` gives a trailing series. The original vector expression `std([1,2,3])` retains its population convention. The `std` command and SDK statistics module use sample standard deviation.
+
+```python
+from quantlab1 import Lab, demo, stats
+
+lab = Lab()
+lab.load("A", demo(320, 42))
+lab.load("B", demo(320, 7))
+print(lab.stat("corr", "A", "B", window=60))
+print(lab.matrix("A", "B", method="cov"))
+print(lab.regress("A", "B"))
+print(lab.rolling("std", "returns", window=20).tail())
+print(stats.describe([2, 4, 6, 8]))
+print(stats.calculate("quantile", [2, 4, 6, 8], q=.9))
+```
+
+Standalone functions include `stats.mean`, `stats.median`, `stats.quantile`, `stats.std`, `stats.variance`, `stats.corr`, `stats.cov`, `stats.spearman`, `stats.autocorr`, `stats.beta`, `stats.regress`, `stats.matrix` and `stats.rolling`. Pass pandas Series for index alignment or equal-length vectors for positional comparisons.
 
 ## Short sales, leverage and costs
 

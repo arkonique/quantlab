@@ -331,6 +331,10 @@ for i,(title,entries) in enumerate(groups.items(),1):
     if i==3:
         y += 17
         para("After `add resistance 116 ceiling`, refer to the level as `ceiling`. Reusing the name moves the line.")
+    if title=="Dependence and rolling statistics":
+        y += 20
+        para("Rolling functions include mean, median, min, max, sum, std, variance, skew, kurtosis, zscore, corr, cov and beta. For example, `rolling corr close volume 20` uses 20 bars per window.")
+        para("Use `report` for HTML or `report FILE` for CSV, PDF or an image. Matrix and rolling CSV files include row labels. A scalar calculation exports a single row.")
     if title=="Costs and margin":
         y += 22
         para("Write rates with a % sign or a bps suffix. A bare rate triggers a warning. For example, `interest 6` means 6%. In positional `costs` commands only, bare slippage, spread and commission are basis points. Older Monte Carlo and risk inputs retain their fractional units.")

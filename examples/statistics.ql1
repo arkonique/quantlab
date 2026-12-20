@@ -1,0 +1,14 @@
+# Offline statistics and regression
+demo 320 42
+add rsi14
+describe returns
+mean close 20
+std returns 20
+quantile rsi14 90% 60
+corr close volume 60
+matrix spearman close volume rsi14 60
+define sample = [2, 4, 6, 8]
+define other = [1, 2, 3, 4]
+regress sample other
+define baseline = mean(close,20)
+rolling std returns 20

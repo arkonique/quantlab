@@ -207,6 +207,10 @@ def expression(expr, frame, levels, aliases=None, variables=None, stack=()):
                 return vector(args)
             if len(args)==1 and isinstance(args[0],np.ndarray) and node.func.id in ("mean","sum","std","min","max"):
                 return getattr(np,node.func.id)(args[0]).item()
+            if len(args) in (2,3) and isinstance(args[0],pd.Series):
+                from .stats import ROLLING, rolling
+                if node.func.id in ROLLING:
+                    return rolling(node.func.id,*args[:-1],window=args[-1])
             if len(args)==2:
                 a,b = args
                 if node.func.id=="lag" and isinstance(a,(pd.Series,pd.DataFrame)) and isinstance(b,(int,float)) and float(b).is_integer() and 0<b<=100000:
@@ -310,7 +314,7 @@ def batchable(studies, rules, variables):
     for expr in expressions:
         for node in ast.walk(_parse(expr)):
             if isinstance(node,ast.List) or (isinstance(node,ast.Call) and
-                    getattr(node.func,"id",None) in ("vec","vector")):
+                    getattr(node.func,"id",None) not in ("lag","crossup","crossdown")):
                 return False
             if isinstance(node,ast.Name) and isinstance(variables.get(node.id),np.ndarray):
                 return False
