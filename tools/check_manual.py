@@ -38,6 +38,16 @@ for i, rows in enumerate(groups.values()):
     for row in rows:
         assert row.usage in texts[reference+i], (i,row.usage)
 
+def labels(page):
+    # Extract individual cells even when a PDF reader merges a table row.
+    cells = []
+    def collect(text, cm, tm, font, size):
+        if text.strip():
+            cells.append(text.strip())
+    reader.pages[page].extract_text(visitor_text=collect)
+    return cells
+
+
 groups_by_code = defaultdict(set)
 for code,(group,_) in catalog.items():
     groups_by_code[group].add(code)
@@ -48,11 +58,12 @@ for i,(group,expected) in enumerate(sorted(groups_by_code.items())):
     end = page_of(categories[i+1]) if i+1<len(categories) else reference
     assert categories[i].title.endswith(name)
     assert targets[directory][3+2*i:5+2*i]==[start,start]
-    lines = texts[directory].splitlines()
+    lines = labels(directory)
+    assert name in lines, (name,lines[:20])
     pos = lines.index(name)
     assert int(lines[pos+2])==len(expected)
     assert lines[pos+3]==(str(start+1) if end==start+1 else f"{start+1}-{end}")
-    codes = [s for text in texts[start:end] for s in text.splitlines() if s in catalog]
+    codes = [s for page in range(start,end) for s in labels(page) if s in catalog]
     assert codes==sorted(expected),(group,codes)
 print(f"Verified {len(texts)} pages, {len(categories)} categories, {len(catalog)} entries, "
       f"{sum(len(v) for v in groups.values())} command forms and {sum(map(len,targets.values()))} internal links.")
