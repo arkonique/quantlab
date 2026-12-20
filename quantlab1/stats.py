@@ -116,7 +116,7 @@ def calculate(metric,*values,window=None,lag=1,q=.5):
 
 def _calculate(metric,data,lag=1,q=.5):
     x = data[0]
-    result = _one(metric,x,lag,q) if size==1 else _pair(metric,x,data[1])
+    result = _one(metric,x,lag,q) if metric in SINGLE else _pair(metric,x,data[1])
     if not np.isfinite(result):
         minimum = lag+2 if metric=="autocorr" else {"skew":3,"kurtosis":4}.get(metric,2)
         if len(x)<minimum:
