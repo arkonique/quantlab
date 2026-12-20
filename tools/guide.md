@@ -141,6 +141,48 @@ With AAPL and MSFT loaded at the same interval, select AAPL and run `stats MSFT 
 
 `periods` sets the number of bars per year for annualized figures. The default is 252.
 
+# Working with statistics
+
+## Price, volume and returns
+
+    demo 320 42
+    add rsi14
+    describe returns
+    mean close 20
+    std returns 20
+    quantile rsi14 90% 60
+
+The mean uses 20 closing prices. The standard deviation uses 20 simple returns, which require 21 prices. The last command gives the 90th percentile of the last 60 RSI readings.
+
+A single value of 0.01 in `returns` represents a 1% gain. Use `logreturns` for log changes. Statistics omit missing values and use the latest N complete observations. Variance, covariance and standard deviation use n - 1.
+
+## Comparing two symbols
+
+    corr AAPL MSFT 60
+    cov AAPL MSFT 60
+    regress AAPL MSFT 60
+    matrix corr AAPL MSFT SPY 60
+
+These commands assume the symbols are loaded. A bare symbol means simple returns. QuantLab matches price timestamps before computing returns, so both changes span the same dates. A matrix uses dates common to all symbols. For price levels, use `corr AAPL.close MSFT.close 60`.
+
+In `regress AAPL MSFT 60`, AAPL is the response and MSFT the predictor. The slope equals `beta AAPL MSFT 60`. The intercept is per observation.
+
+## Rolling windows
+
+    rolling std returns 20
+    report volatility.csv
+    define baseline = mean(close,20)
+
+Each rolling value requires a complete window ending at that bar. The shell shows the last five rows. The CSV contains the entire series, including blank warm-up rows. A rule can use `baseline` without reading future prices.
+
+## Numeric vectors
+
+    define sample = [2, 4, 6, 8]
+    mean sample
+    variance sample
+
+The mean is 5. The squared deviations total 20, so the sample variance is 20 / 3. Vectors pair by position and must have equal lengths. Use `h stats` for the full command list.
+
 # Charts and indicators
 
 ## Adding a study

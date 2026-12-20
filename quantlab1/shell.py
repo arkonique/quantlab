@@ -13,7 +13,7 @@ import webbrowser
 import numpy as np
 import pandas as pd
 
-from . import data, console
+from . import data, console, stats
 from .arguments import check, Problem, COST_FIELDS
 from .rates import settings, summary, fraction
 from core.indicators._engine import engine
@@ -22,8 +22,10 @@ from .depth import Book, trades
 from .display import LiveChart, chart, fmt, terminal
 from .lab import Lab
 from .routing import CAPABILITIES
-from .research import monte_carlo, sizing
+from .research import Report, panel, monte_carlo, sizing
 from .studies import ALIASES as STUDY_NAMES, catalog
+
+STAT_COMMANDS = stats.SINGLE | stats.PAIR | {"describe","regress","matrix","rolling"}
 
 MANUAL = Path(__file__).with_name("QuantLab1-Manual.pdf")
 LEVELS = {"sl":"stoploss","stop":"stoploss","tp":"target","takeprofit":"target",
@@ -183,6 +185,13 @@ class Shell:
         sub = a[0].lower() if a else ""
         if cmd=="bootstrap" and sub=="block":
             return self.dispatch("blockboot",a[1:])
+        if cmd=="stats" and a and sub.upper() not in lab.markets:
+            if sub=="list":
+                print(console.help_text(reference("stats")))
+                return
+            metric = stats.ALIASES.get(sub,sub)
+            if metric in STAT_COMMANDS:
+                return self.dispatch(metric,a[1:])
         check(cmd,a,sub)
         if cmd=="exit":
             self.done = True
@@ -370,6 +379,8 @@ class Shell:
             console.frame(d.tail(positive(sub or (5 if cmd=="print" else 10))).to_string())
         elif cmd in ("book","profile","poc","quote","tape","sweep"):
             self.liquidity(cmd,a)
+        elif cmd in STAT_COMMANDS:
+            self.statistic(cmd,a)
         elif cmd=="stats":
             console.metrics(lab.stats(sub,weight=fraction(a[1],"weight",bare="fraction") if len(a)>1 else .5,lag=positive(a[2]) if len(a)>2 else 1),"Return statistics")
         elif cmd in COST_FIELDS or cmd in ("costs","margin"):
@@ -555,6 +566,72 @@ class Shell:
         else:
             raise Problem("Invalid paper order","Run 'h paper' to see the available actions.")
 
+    def statistic(self,cmd,args):
+        lab = self.lab
+        a = list(args)
+        title = " ".join([cmd,*a])
+        window = None
+        options = {}
+        if cmd=="rolling":
+            metric = a.pop(0).lower()
+            window = positive(a.pop())
+            series = lab.rolling(metric,*a,window=window)
+            if series.isna().all():
+                raise Problem(f"No defined {metric} windows","Check the window length, missing values and sample variance.")
+            frame = series.to_frame()
+            metrics = {"window":window,"count":series.count(),"latest":series.iloc[-1]}
+            result = Report(title,metrics,[panel(metric,frame)],frame.rename_axis("index").reset_index())
+            print(console.style(title))
+            console.frame(frame.tail().to_string(na_rep="--"))
+        elif cmd=="matrix":
+            method = a.pop(0).lower()
+            if len(a)>2 and a[-1].lstrip("+-").isdigit() and a[-1] not in lab.markets:
+                window = positive(a.pop())
+            frame = lab.matrix(*a,method=method,window=window)
+            result = Report(title,{"series":len(a)},[panel(method,frame,"bar")],
+                            frame.rename_axis("Series" if "Series" not in frame else "Series name").reset_index())
+            print(console.style(title))
+            console.frame(frame.to_string(float_format=fmt,na_rep="--"))
+        else:
+            if cmd=="quantile":
+                p = a.pop(1)
+                try:
+                    q = float(p[:-1])/100 if p.endswith("%") else float(p)
+                except ValueError:
+                    q = np.nan
+                if not 0<=q<=1:
+                    raise Problem(f"Invalid quantile '{p}'","Use a fraction or percentage such as 0.95 or 95%.",p)
+                options["q"] = q
+            if cmd=="autocorr" and len(a)>1:
+                options["lag"] = positive(a.pop(1))
+            size = 2 if cmd in stats.PAIR or cmd=="regress" else 1
+            if len(a)>size:
+                window = positive(a.pop())
+            if not a:
+                a = ["returns"]
+                title += " returns"
+            data = stats._sample(lab._samples(a),window)
+            if cmd=="describe":
+                metrics = stats.describe(data[0])
+            elif cmd=="regress":
+                metrics = stats.regress(data[0],data[1])
+            else:
+                value = stats.calculate(cmd,*[data[i] for i in range(size)],**options)
+                metrics = {cmd:value}
+                if cmd!="count":
+                    metrics["observations"] = len(data)
+            console.metrics(metrics,title)
+            data.columns = a if len(set(a))==len(a) else ["X","Y"]
+            panels = [panel(str(k),data[[k]]) for k in data]
+            if cmd=="describe":
+                panels.append(panel("Distribution",data,"hist"))
+            elif cmd=="regress":
+                fitted = metrics["intercept"]+metrics["slope"]*data.iloc[:,1]
+                panels = [panel("Observed and fitted",{"Observed":data.iloc[:,0],"Fitted":fitted}),
+                          panel("Residuals",{"Residual":data.iloc[:,0]-fitted})]
+            result = Report(title,metrics,panels,pd.DataFrame([metrics]))
+        self.last,self.last_path = result,None
+
     def research(self,cmd,a):
         lab = self.lab
         if cmd=="report":
@@ -563,6 +640,10 @@ class Shell:
             if a:
                 print(self.last.export(self.path(a[0])))
             else:
+                if self.last_path is None:
+                    folder = lab.home/"reports"
+                    folder.mkdir(exist_ok=True)
+                    self.last_path = self.last.export(folder/"statistics.html")
                 print(self.last_path)
                 if not self.batch:
                     webbrowser.open(self.last_path.as_uri())

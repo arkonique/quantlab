@@ -10,11 +10,11 @@ import numpy as np
 import pandas as pd
 
 from core.indicators import _engine
-from . import data
+from . import data, stats
 from .depth import profile, profile_args
 from .routing import resolve, sources
 from .research import action, directions, simulate, _validate, execute, orders, Costs, Report, panel, permutation, replay, statistics, bootstrap, block_bootstrap
-from .studies import batchable, Study, TEMPLATE, RESERVED, Variables, signals
+from .studies import SHORT_FIELDS, batchable, Study, TEMPLATE, RESERVED, Variables, signals
 
 
 @dataclass
@@ -318,6 +318,71 @@ class Lab:
 
     def stats(self, other=None, **kwargs):
         return statistics(self.frame,self.markets[other.upper()].raw if other else None,self.periods,**kwargs)
+
+    def _samples(self, sources):
+        """Resolve field names without changing the active market.
+
+        Match price timestamps before taking returns. This keeps the start and
+        end dates identical even when one exchange has a holiday.
+        """
+        values, transforms = [], {}
+        for i,source in enumerate(sources):
+            if not isinstance(source,str):
+                values.append(source)
+                continue
+            name = source.lower()
+            ticker = source.upper()
+            market = self.markets.get(self.symbol)
+            if name in self.variables:
+                values.append(self.value(name))
+                continue
+            if ticker in self.markets and (source.isupper() or name not in SHORT_FIELDS
+                    and (market is None or name not in market.frame)):
+                market, name = self.markets[ticker], "returns"
+            elif "." in source:
+                symbol, name = name.rsplit(".",1)
+                if symbol.upper() not in self.markets:
+                    raise ValueError(f"Unknown loaded symbol '{symbol.upper()}'")
+                market = self.markets[symbol.upper()]
+            if market is None:
+                raise ValueError("Start with demo, load or t SYMBOL")
+            if name in ("returns","logreturns"):
+                transforms[i] = name
+                name = "close"
+            key = SHORT_FIELDS.get(name,name)
+            if key not in market.frame:
+                key = market.aliases.get(key,key)
+            if key not in market.frame:
+                raise ValueError(f"Unknown field {source}. Use show to see names")
+            values.append(market.frame[key])
+        if transforms:
+            if not all(isinstance(x,pd.Series) for x in values):
+                raise ValueError("Cannot pair dated returns with an unindexed vector")
+            joined = pd.concat(values,axis=1,join="inner",ignore_index=True)
+            values = [joined[i] for i in range(len(values))]
+            for i,kind in transforms.items():
+                ratio = values[i]/values[i].shift()
+                values[i] = ratio-1 if kind=="returns" else np.log(ratio.where(ratio>0))
+        return values
+
+    def stat(self, metric, *sources, window=None, lag=1, q=.5):
+        """A scalar statistic on fields, indicators, variables or loaded symbols."""
+        return stats.calculate(metric,*self._samples(sources or ("returns",)),
+                               window=window,lag=lag,q=q)
+
+    def describe(self, source="returns", window=None):
+        return stats.describe(*self._samples([source]),window=window)
+
+    def regress(self, y, x, window=None):
+        return stats.regress(*self._samples([y,x]),window=window)
+
+    def matrix(self, *sources, method="corr", window=None):
+        if len(set(sources))!=len(sources):
+            raise ValueError("Use distinct names for matrix columns")
+        return stats.matrix(dict(zip(sources,self._samples(sources))),method,window)
+
+    def rolling(self, metric, *sources, window):
+        return stats.rolling(metric,*self._samples(sources),window=window)
 
     def label(self, result, name=""):
         result.title += f"   /   {self.symbol} {name}"

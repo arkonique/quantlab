@@ -58,6 +58,36 @@ GROUPS = {
         Entry("sl", "add stoploss PRICE [NAME]", "Mark a stop price. A strategy must refer to the level explicitly to act on it."),
         Entry("lv", "add level NAME PRICE", "Draw or move a named horizontal line."),
     ],
+    "Descriptive statistics": [
+        Entry("ds", "describe [X] [N]", "Summary of X, including quartiles, tails and dispersion. Defaults to returns."),
+        Entry("ct", "count X [N]", "Number of finite observations."),
+        Entry("sm", "sum X [N]", "Sum of X."),
+        Entry("mn", "mean X [N]", "Arithmetic mean."),
+        Entry("md", "median X [N]", "Middle value, averaging the two central values for an even count."),
+        Entry("mi", "min X [N]", "Smallest value."),
+        Entry("mx", "max X [N]", "Largest value."),
+        Entry("ra", "range X [N]", "Maximum minus minimum."),
+        Entry("dv", "std X [N]", "Sample standard deviation (n - 1 denominator)."),
+        Entry("va", "variance X [N]", "Sample variance."),
+        Entry("er", "stderr X [N]", "Standard error of the mean assuming independent observations."),
+        Entry("ma", "mad X [N]", "Median absolute deviation from the median, unscaled."),
+        Entry("iq", "iqr X [N]", "75th percentile minus the 25th percentile."),
+        Entry("sk", "skew X [N]", "Adjusted sample skewness."),
+        Entry("ku", "kurtosis X [N]", "Excess kurtosis. A normal distribution has excess kurtosis zero."),
+        Entry("qu", "quantile X P [N]", "Linearly interpolated quantile. P accepts 0.95 or 95%."),
+        Entry("zz", "zscore X [N]", "Latest observation minus the mean, divided by sample standard deviation."),
+    ],
+    "Dependence and rolling statistics": [
+        Entry("ac", "autocorr X [LAG] [N]", "Pearson correlation with earlier observations. Default lag 1."),
+        Entry("cc", "corr X Y [N]", "Pearson correlation of paired observations."),
+        Entry("cy", "cov X Y [N]", "Sample covariance on matching observations."),
+        Entry("sc", "spearman X Y [N]", "Rank correlation, averaging tied ranks."),
+        Entry("be", "beta Y X [N]", "Slope of Y on X. For example, beta AAPL SPY 60 uses 60 matched returns."),
+        Entry("rr", "r2 Y X [N]", "Squared Pearson correlation for a linear fit with an intercept."),
+        Entry("rg", "regress Y X [N]", "Fit Y on X. Report intercept, slope, R-squared, RMSE and residual standard deviation."),
+        Entry("mt", "matrix METHOD X Y [Z ...] [N]", "Correlation or covariance matrix on common rows. METHOD is corr, spearman or cov."),
+        Entry("ro", "rolling METRIC X [Y] N", "Trailing N-row statistic. Use report for the full series."),
+    ],
     "Quotes, depth and trades": [
         Entry("qt", "quote", "Request the current best bid and ask."),
         Entry("qa", "quote at TIME", "Return the first quote in the minute beginning at TIME."),
@@ -143,7 +173,8 @@ GROUPS = {
 }
 
 # Keep earlier spellings usable in scripts and help lookups.
-LEGACY = {"let":"define", "?":"help", "quit":"exit", "ls":"list", "req":"request",
+LEGACY = {"var":"variance", "stdev":"std", "correlation":"corr", "covariance":"cov",
+          "percentile":"quantile", "kurt":"kurtosis", "autocorrelation":"autocorr", "let":"define", "?":"help", "quit":"exit", "ls":"list", "req":"request",
           "boot":"bootstrap", "bboot":"blockboot", "perm":"permutation", "dashboard":"report",
           "ch":"chart", "cost":"costs", "maintenance":"margin maintenance"}
 SHORTCUTS = {}
@@ -176,7 +207,8 @@ def reference(topic=""):
         return "  Earlier commands stay in effect if a later line fails."
     lines = []
     for group, rows in GROUPS.items():
-        matches = [row for row in rows if topic in ("","all") or row.command == topic
+        suite = topic in ("stats","statistics") and group in ("Descriptive statistics","Dependence and rolling statistics")
+        matches = [row for row in rows if suite or topic in ("","all") or row.command == topic
                    or row.command.startswith(topic+" ")]
         if matches:
             lines.append("\n  "+group.upper())
@@ -184,6 +216,11 @@ def reference(topic=""):
                 lines.append(f"  {short:<3} {usage}")
                 if topic:
                     lines.append(indent(fill(desc, width=72), "      "))
+    if topic in ("stats","statistics"):
+        lines += ["","  X, Y   Field, study, vector, returns, logreturns or SYMBOL.field.",
+                  "         A loaded symbol alone means its simple returns.",
+                  "  N      Last N complete observations. Default: full sample.",
+                  "  ro     mean median min max sum std variance skew kurtosis zscore corr cov beta"]
     if not topic:
         lines.append("\n  h COMMAND    h i INDICATOR    h all")
     elif topic=="all":
