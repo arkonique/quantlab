@@ -154,6 +154,7 @@ def main(argv=None):
     parser.add_argument("--root",type=Path,help="Override application directory")
     parser.add_argument("--no-path",action="store_true",help="Leave PATH unchanged")
     parser.add_argument("--no-setup",action="store_true",help="Skip provider setup on a fresh install")
+    parser.add_argument("--updates",choices=("off","notify","auto"),help="Startup update policy")
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--update",action="store_true",help="Update an existing installation without the menu")
     options.add_argument("--remove",action="store_true",help="Uninstall without prompting, retaining your data")
@@ -200,9 +201,14 @@ def main(argv=None):
         change_path(bin_dir)
     print("Launcher:",bin_dir/"quantlab")
     print("Python SDK interpreter:",py,flush=True)
-    if not existing and not args.no_setup:
-        if subprocess.call([str(py),"-I","-m","quantlab1","--setup"],cwd=root):
-            return 1
+    setup = ["--setup"] if not existing and not args.no_setup else []
+    mode = args.updates
+    if not mode and not args.no_setup and (not existing or (not args.update and sys.stdin.isatty())):
+        mode = "ask"
+    if mode:
+        setup.extend(["--updates",mode])
+    if setup and subprocess.call([str(py),"-I","-m","quantlab1",*setup],cwd=root):
+        return 1
     if not args.no_path:
         print("Run quantlab in a new terminal.")
     return 0

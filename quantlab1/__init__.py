@@ -7,4 +7,4 @@ from .depth import Book, profile, trades
 from .research import Costs, Report, monte_carlo, bootstrap, block_bootstrap, permutation, replay, sizing, statistics
 from .studies import condition, catalog
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"

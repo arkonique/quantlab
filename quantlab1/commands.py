@@ -20,6 +20,7 @@ GROUPS = {
         Entry("h", "help [TOPIC]", "Command syntax. Try h ticker, h i ema or h all."),
         Entry("n", "manual", "Open the PDF manual. In batch mode, print its location."),
         Entry("su", "setup", "Set provider priority and API keys."),
+        Entry("ua", "updates [off|notify|auto]", "Show or change startup updates. Off by default."),
         Entry("up", "update", "Install the latest stable release from GitHub. Takes effect next session."),
         Entry("pa", "paths", "List the data directories, manual location and active calculation engine."),
         Entry("j", "run FILE.ql1", "Execute a file in the current session. Resolve relative paths from the file's directory."),

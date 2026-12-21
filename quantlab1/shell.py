@@ -97,6 +97,7 @@ class Shell:
         self.last_path = None
         self.files = []
         self.done = False
+        self.startup_check = None
 
     def path(self,name):
         base = self.files[-1].parent if self.files else Path.cwd()
@@ -237,9 +238,16 @@ class Shell:
             print(MANUAL)
             if not self.batch:
                 webbrowser.open(MANUAL.as_uri())
+        elif cmd=="updates":
+            from .updater import configure, preference
+            if a:
+                configure(lab.home,sub)
+            self.startup_check = None
+            console.label("Startup updates",preference(lab.home))
         elif cmd=="update":
             from .updater import update
             update()
+            self.startup_check = None
         elif cmd=="setup":
             data.setup(lab.home)
         elif cmd=="paths":
@@ -692,6 +700,8 @@ class Shell:
             words = [*COMMANDS,*catalog(self.lab.custom),*LEVELS,"if","crossup","crossdown","lag","level"]
             prompt = PromptSession(history=FileHistory(str(self.lab.home/"history")),
                                    completer=WordCompleter(words,ignore_case=True),complete_while_typing=False)
+            if self.startup_check:
+                self.startup_check.redraw = prompt.app.invalidate
             from . import __version__
             print(console.style("\nQuantLab "+__version__,"title")+"  "+console.style(data.config(self.lab.home)["provider"].upper(),"bold"))
             print("  m  demo    il  indicators    h  help    n  manual    q  exit\n")
@@ -702,7 +712,10 @@ class Shell:
                     if self.draft:
                         tag += "  strategy "+self.draft["name"]
                     message = console.style(console.PROMPT,"title")
-                    line = prompt.prompt(ANSI(message),rprompt=tag)
+                    def right():
+                        notice = self.startup_check.notice() if self.startup_check else ""
+                        return "  ".join(filter(None,(notice,tag)))
+                    line = prompt.prompt(ANSI(message),rprompt=right)
                 else:
                     line = input()
                 self.execute(line)
@@ -738,9 +751,13 @@ def main(argv=None):
     parser.add_argument("-c","--command",help="run commands after the script")
     parser.add_argument("-b","--batch",action="store_true",help="exit after running, do not launch viewers")
     parser.add_argument("-s","--setup",action="store_true",help="configure market data and exit")
+    parser.add_argument("--updates",choices=("off","notify","auto","ask"),help="set the startup update policy and exit")
+    parser.add_argument("--no-update",action="store_true",help="skip the startup check once")
     parser.add_argument("-H","--home",type=Path,help="use a different data directory")
     parser.add_argument("-e","--example",action="store_true",help="run the bundled offline lesson")
     args = parser.parse_args(argv)
+    if args.updates and (args.file or args.command or args.example):
+        parser.error("--updates cannot be combined with a script, --command or --example")
     if args.file=="update":
         if args.command or args.setup or args.example:
             parser.error("update cannot be combined with --command, --setup or --example")
@@ -758,7 +775,19 @@ def main(argv=None):
         app = Shell(Lab(args.home),args.batch)
         if args.setup:
             data.setup(app.lab.home)
+        if args.updates:
+            from .updater import configure
+            configure(app.lab.home,args.updates)
+        if args.setup or args.updates:
             return 0
+        if (not (args.no_update or args.batch or args.example or args.file) and args.command is None
+                and sys.stdin.isatty() and sys.stdout.isatty()):
+            from .updater import StartupCheck
+            app.startup_check = StartupCheck(app.lab.home)
+            if app.startup_check.install():
+                import subprocess
+                return subprocess.call([sys.executable,"-I","-m","quantlab1","--no-update",
+                                        "--home",str(app.lab.home)])
         if args.example:
             app.run(Path(__file__).with_name("lesson.ql1"))
         if args.file:
@@ -770,9 +799,9 @@ def main(argv=None):
         if app is None:
             report(e,command="quantlab --home "+str(args.home or data.home()))
             return 1
-        report(e,app.lab,"setup" if args.setup else "run "+str(args.file or "lesson.ql1"))
+        report(e,app.lab,"updates" if args.updates else "setup" if args.setup else "run "+str(args.file or "lesson.ql1"))
         rc = 1
-    if not args.batch and not args.setup and not app.done:
+    if not args.batch and not args.setup and not args.updates and not app.done:
         try:
             app.interact()
         except Exception as exc:

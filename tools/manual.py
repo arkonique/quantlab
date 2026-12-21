@@ -352,11 +352,13 @@ start(appendix[-1],f"B.{len(appendix)}","Command reference")
 para("Aliases for `quantlab` include `quantlab1` and `ql1`. Run `quantlab update` to install the latest stable release.")
 code('quantlab [FILE.ql1] [OPTIONS]\nquantlab -b -c "demo; add ema20; print 3"')
 table([
-    ("-b, --batch","Run without opening viewers, then exit. An error returns a nonzero status."),
+    ("-b, --batch","Run without viewers and exit. Errors return a nonzero status."),
     ("-c, --command","Execute a quoted string of commands after the script, if supplied."),
     ("-e, --example","Run the bundled demonstration before any script or command."),
     ("-H, --home DIR","Use DIR for settings, scripts, history, reports and the paper account."),
     ("-h, --help","Print the startup options and exit."),
+    ("--no-update","Skip the startup check for this session."),
+    ("--updates MODE","Set off, notify or auto and exit. Use ask for the menu."),
     ("-s, --setup","Configure providers and exit. Inside the shell, setup returns to the prompt."),
 ])
 heading("Alternative command forms")
@@ -370,7 +372,7 @@ table([
     ("tFAKE:FILE", "load FAKE FILE"),
     ("add indicator SPEC", "indicator SPEC or add i SPEC"),
     ("i list  /  i current", "indicators  /  show. The forms i active, i show and i added also list active studies."),
-    ("i rm  /  i clear", "remove  /  clear. The forms i remove, i del, i delete and i reset are also accepted."),
+    ("i rm  /  i clear", "remove  /  clear. Aliases include i remove, i del, i delete and i reset."),
     ("add sl  /  add tp", "add stoploss  /  add target. Other spellings include add stop and add takeprofit."),
     ("add vp  /  add book", "profile  /  book. The forms add volume profile and add order book are equivalent."),
 ])

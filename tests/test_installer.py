@@ -45,7 +45,7 @@ class InstallerTests(unittest.TestCase):
         for launch in self.launchers:
             (scripts/launch.name).write_text("new")
         for extra, answers in (([],["oops","1"]),(["--update"],[])):
-            with patch("builtins.input",side_effect=answers), \
+            with patch("builtins.input",side_effect=answers), patch("sys.stdin.isatty",return_value=False), \
                  patch.object(installer.subprocess,"run") as pip, \
                  patch.object(installer.subprocess,"call",return_value=0) as probe:
                 self.assertEqual(installer.main(self.args+extra),0)

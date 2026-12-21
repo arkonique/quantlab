@@ -78,7 +78,7 @@ jobs:
                   shutil.copytree(folder,root/folder)
               shutil.copy2('README.md',root)
               for name in ('pyproject.toml','quantlab1/__init__.py'):
-                  (root/name).write_text(Path(name).read_text().replace('1.6.0','0.0.0'))
+                  (root/name).write_text(Path(name).read_text().replace('1.7.0','0.0.0'))
               subprocess.run([sys.executable,'-m','pip','wheel',tmp,'--no-deps','--no-build-isolation','-w','fixture'],check=True)
       - uses: actions/upload-artifact@v4
         with:
@@ -118,7 +118,7 @@ jobs:
               sha,name=line.split()
               file=assets/name
               assert hashlib.sha256(file.read_bytes()).hexdigest()==sha
-          name='QuantLab1-1.6.0-setup.zip'
+          name='QuantLab1-1.7.0-setup.zip'
           home=Path(os.environ['RUNNER_TEMP'])/'Trial User'
           folder=home/'Extracted Setup'
           blockers=home/'blocked'
@@ -150,7 +150,10 @@ jobs:
           for flag in ('--update','--remove'):
               missing=subprocess.run([*cmd,flag],env=env,cwd=folder,capture_output=True,text=True)
               assert missing.returncode and 'No managed' in missing.stderr and not root.exists()
-          run(cmd,'1\n')
+          menu=run(cmd,'1\n3\n',capture=True)
+          assert "Install stable releases automatically" in menu
+          policy=home/'state/updates.json'
+          assert '"auto"' in policy.read_text()
           assert (root/'runtime/3.13.18/python').is_dir()
           settings=home/'state/provider.json'
           saved=settings.read_bytes()
@@ -158,14 +161,19 @@ jobs:
           assert all(label in menu for label in ('Update','Remove','Cancel','Cancelled'))
           assert 'Cancelled' in run(cmd,'2\nn\n',capture=True)
           assert 'Updating' in run(cmd,'1\n',capture=True)
+          assert '"auto"' in policy.read_text()
+          run([*cmd,'--update','--updates','notify'])
+          assert '"notify"' in policy.read_text()
           assert settings.read_bytes()==saved
           py=root/'venv'/('Scripts/python.exe' if win else 'bin/python')
-          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.6.0"'])
+          run([py,'-I','-c','import sys,quantlab1; print(sys.base_prefix); assert "3.13.18" in sys.base_prefix and quantlab1.__version__=="1.7.0"'])
+          run([py,'-I','-m','quantlab1','-b','-c','updates auto'])
+          assert '"auto"' in policy.read_text()
           old=next(Path('fixture').resolve().glob('*.whl'))
           wheel=next(assets.resolve().glob('*.whl'))
           run([py,'-I','-m','pip','install','--no-deps',old])
           run([py,'-I',Path('tools/check_update.py').resolve(),wheel])
-          run([py,'-I','-c','import quantlab1; assert quantlab1.__version__=="1.6.0"'])
+          run([py,'-I','-c','import quantlab1; assert quantlab1.__version__=="1.7.0"'])
           assert settings.read_bytes()==saved
           if win:
               import winreg
@@ -189,6 +197,7 @@ jobs:
           sentinel=root/'keep.txt'
           sentinel.write_text('keep')
           run(cmd,'2\nyes\n')
+          assert '"auto"' in policy.read_text()
           assert not (root/'venv').exists()
           assert not (root/'runtime/3.13.18').exists()
           assert not (root/'bin').exists()

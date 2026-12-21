@@ -1,0 +1,54 @@
+name: Check startup and build manual
+on:
+  push:
+    branches: ['checks/startup-17']
+permissions:
+  contents: write
+jobs:
+  manual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --quiet numpy pandas reportlab pypdf pypdfium2 pillow
+      - run: python tools/manual.py && python tools/check_manual.py
+      - shell: python
+        run: |
+          import pypdfium2 as pdfium
+          from io import BytesIO
+          import base64,hashlib
+          from pathlib import Path
+          file = Path('quantlab1/QuantLab1-Manual.pdf')
+          print("Manual digest",hashlib.sha256(file.read_bytes()).hexdigest())
+          doc = pdfium.PdfDocument(file)
+          for page in (2,43,54):
+              out = BytesIO()
+              doc[page-1].render(scale=1).to_pil().save(out,"JPEG",quality=86)
+              data = base64.b64encode(out.getvalue()).decode()
+              for i in range(0,len(data),3500):
+                  print(f"preview-{page}",data[i:i+3500])
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add quantlab1/QuantLab1-Manual.pdf
+          if ! git diff --cached --quiet; then
+            git commit -m "Build and validate the QuantLab 1.7 startup manual"
+            git push origin HEAD:checks/startup-17
+          fi
+  startup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -q .
+      - run: python -m unittest discover -s tests -p 'test_update.py' -v
+      - run: python -m quantlab1 -b -c 'ua notify; updates; ua auto; ua off; h updates'
+      - run: python -m unittest discover -s tests -q

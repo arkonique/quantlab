@@ -17,13 +17,25 @@ Choose a data provider, then run `quantlab` in a new terminal. The installer dow
 
 Run `quantlab update` in a terminal or `update` (`up`) at the QuantLab prompt. QuantLab checks the latest stable GitHub release, verifies the wheel's SHA-256 digest and installs it in the current environment. The next session uses the new version.
 
+The installer asks how to handle updates at interactive startup. Run `updates` (`ua`) to see your current setting.
+
+| Command | On startup |
+| --- | --- |
+| `updates off` | No request to GitHub. This is the default. |
+| `updates notify` | Check in the background and show a notice at the prompt when a release is available. |
+| `updates auto` | Check for a stable release, verify and install the wheel, then open the new version. |
+
+The automatic check waits up to two seconds before opening the shell. A slower check can still display a notice. Use `quantlab --no-update` to skip one check. Batch jobs, scripts, piped input, startup commands and SDK imports skip checks. Update preferences are independent of the market data provider and stored in `updates.json` under the active data directory.
+
+For unattended installs, use `--updates auto`, `--updates notify` or `--updates off`. An unattended upgrade keeps your preference unless you supply this flag. From version 1.5 or 1.6, run `quantlab update` once, then choose a mode in the new session.
+
 **Coming from 1.4.1 or earlier?** Run the new installer once and choose **1 Update**. The installer also offers **2 Remove** and **3 Cancel**. Removal asks for confirmation and keeps your settings, credentials, custom indicators, reports and paper account.
 
 Installer flags include `--no-path`, `--no-setup`, `--update` and `--remove`. The last two require an existing installation and skip the menu. **`--remove` skips confirmation.**
 
 ## Python installations
 
-With Python 3.11+, `python install.py` creates the same managed environment. For the SDK in your own virtual environment, run `python -m pip install quantlab1-1.6.0-py3-none-any.whl` from the extracted folder or `python -m pip install .` from source. Configure feeds with `python -m quantlab1 --setup`. Source checkouts and system Python installations use their own update process.
+With Python 3.11+, `python install.py` creates the same managed environment. For the SDK in your own virtual environment, run `python -m pip install quantlab1-1.7.0-py3-none-any.whl` from the extracted folder or `python -m pip install .` from source. Configure feeds with `python -m quantlab1 --setup`. Source checkouts and system Python installations use their own update process.
 
 ## Calculation engine
 
