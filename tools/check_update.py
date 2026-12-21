@@ -22,8 +22,10 @@ if __name__=="__main__":
     import core.indicators._engine as backend
     folder = Path(backend.__file__).parent.parent
     before = set(folder.iterdir())
-    with patch.object(updater.requests,"get",side_effect=[response,Mock(content=data)]):
-        status = main(["update"])
+    with patch.object(updater.requests,"get",side_effect=[response,Mock(content=data)]), \
+         patch("sys.stdin.isatty",return_value=True),patch("sys.stdout.isatty",return_value=True):
+        # The restarted process inherits the runner's real, noninteractive stdin.
+        status = main([])
     assert not set(folder.iterdir())-before, "pip left a backup in the installation"
     assert engine()=="native"
     if status or updater.installed_version()!=tag[1:]:

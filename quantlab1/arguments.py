@@ -13,7 +13,7 @@ _BOUNDS = {
     **dict.fromkeys(COST_FIELDS,(0,1)), "margin":(0,2),
     **dict.fromkeys("exit manual setup update paths list refresh sources request show clear cancel strategies ascii unicode browser".split(), (0,0)),
     **dict.fromkeys("run undef use periods strategy".split(), (1,1)),
-    **dict.fromkeys("vars print returns report".split(), (0,1)),
+    **dict.fromkeys("vars print returns report updates".split(), (0,1)),
     "indicators":(0,20), "profile":(0,6), "poc":(0,6),
     "demo":(0,2), "ticker":(1,4), "load":(2,2), "watch":(0,3),
     "remove":(1,2), "signals":(1,2), "start":(2,2), "end":(0,2),

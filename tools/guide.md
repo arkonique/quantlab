@@ -7,11 +7,17 @@ From the extracted setup folder, run the installer for your system.
     Windows         .\install.cmd
     macOS or Linux  sh install.sh
 
-The installer includes a private Python environment. Choose 4 (Offline) for the examples in this chapter. The `setup` command changes providers later.
+Choose 4 (Offline) for these examples. Use `setup` to change providers later.
 
-Start QuantLab with `quantlab` in a new terminal. For future releases, run `quantlab update` or use `up` at the QuantLab prompt. The next session uses the new version.
+Run `quantlab` in a new terminal. To change the update setting, use one of these commands.
 
-On versions before 1.5, run the new installer and choose 1 (Update). Option 2 (Remove) keeps your settings, indicators, reports and paper account. Option 3 cancels.
+updates off | Manual updates only (default). Use up to install the latest release.
+updates notify | Show a notice when a new stable release is available.
+updates auto | Verify and install the new release before opening the shell.
+
+The automatic check waits up to two seconds. A later result appears as a notice. Scripts and batch jobs skip the check. Use `quantlab --no-update` to skip it once.
+
+To upgrade versions before 1.5, run the new installer and choose 1 (Update). Option 2 removes the app and keeps your data.
 
 ## A chart from simulated prices
 
@@ -674,7 +680,7 @@ Windows | %LOCALAPPDATA%\QuantLab1\state
 macOS | ~/Library/Application Support/QuantLab1/state
 Linux | $XDG_DATA_HOME/quantlab1 or ~/.local/share/quantlab1
 
-The `--home DIR` option selects a directory for one invocation. Set `QUANTLAB1_HOME` to change the default. For unattended updates, append `--update` to the installer command. The `--remove` option uninstalls without a confirmation prompt. Both options preserve the state directory.
+Use `--home DIR` for one session or `QUANTLAB1_HOME` for the default. Each directory has its own `updates.json`. The installer accepts `--updates off`, `--updates notify` or `--updates auto`. Unattended `--update` and `--remove` skip confirmation and preserve this directory.
 
 ## Credentials
 

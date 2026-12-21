@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -95,6 +96,105 @@ class UpdateTests(unittest.TestCase):
 
     def test_no_extra_args(self):
         self.assertEqual(main(["-b","-H",str(self.home),"-c","update url"]),1)
+        self.get.assert_not_called()
+
+    def test_installer_menu_and_shell_setting(self):
+        self.assertEqual(updater.preference(self.home),"off")
+        with patch("builtins.input",side_effect=["bad","2"]):
+            self.assertEqual(main(["-H",str(self.home),"--updates","ask"]),0)
+        self.assertEqual(updater.preference(self.home),"notify")
+        shell = Shell(Lab(self.home),batch=True)
+        shell.execute("ua auto; updates")
+        self.assertEqual(updater.preference(self.home),"auto")
+        for answer in ("",EOFError,KeyboardInterrupt):
+            with patch("builtins.input",side_effect=[answer]):
+                updater.configure(self.home,"ask")
+            self.assertEqual(updater.preference(self.home),"auto")
+        shell.execute("updates off")
+        self.assertEqual(updater.preference(self.home),"off")
+        self.assertEqual(main(["-H",str(self.home),"-b","-c","updates maybe"]),1)
+        self.assertIn("updates notify",self.err.getvalue())
+        self.get.assert_not_called()
+
+    def test_off_and_broken_setting_are_local_only(self):
+        for state in ("{}", "invalid", '["auto"]', '{"mode":"bad"}', '{"mode":"off"}'):
+            (self.home/"updates.json").write_text(state)
+            check = updater.StartupCheck(self.home)
+            self.assertIsNone(check.thread)
+            self.assertFalse(check.install())
+            self.assertEqual(check.notice(),"")
+        self.get.assert_not_called()
+
+    def test_notifications_only_fetch_metadata(self):
+        updater.configure(self.home,"notify")
+        check = updater.StartupCheck(self.home)
+        check.thread.join(2)
+        self.assertFalse(check.install())
+        self.assertIn("1.10.0",check.notice())
+        self.get.assert_called_once()
+        self.pip.assert_not_called()
+
+    def test_startup_installs_and_restarts_once(self):
+        updater.configure(self.home,"auto")
+        self.current.side_effect = ["1.9.0","1.9.0","1.10.0"]
+        with patch("sys.stdin.isatty",return_value=True),patch.object(self.out,"isatty",return_value=True), \
+             patch.object(Shell,"interact") as interact,patch.object(subprocess,"call",return_value=0) as launch:
+            self.assertEqual(main(["-H",str(self.home)]),0)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0][-3:],["--no-update","--home",str(self.home.resolve())])
+            interact.assert_not_called()
+        self.pip.assert_called_once()
+        self.assertEqual(self.get.call_count,2)
+
+    def test_no_install_after_timeout(self):
+        updater.configure(self.home,"auto")
+        gate = threading.Event()
+        def slow(*args,**kwargs):
+            gate.wait(5)
+            return self.api
+        self.get.side_effect = slow
+        check = updater.StartupCheck(self.home)
+        try:
+            self.assertFalse(check.install(timeout=0))
+        finally:
+            gate.set()
+            check.thread.join(2)
+        self.assertIn("1.10.0",check.notice())
+        self.pip.assert_not_called()
+
+    def test_auto_failure_does_not_prevent_startup(self):
+        updater.configure(self.home,"auto")
+        for failure in (requests.Timeout(),requests.ConnectionError(),Mock(json=lambda: {})):
+            self.get.side_effect = [failure]
+            check = updater.StartupCheck(self.home)
+            self.assertFalse(check.install())
+            self.assertEqual(check.notice(),"")
+        self.get.side_effect = [self.api,Mock(content=b"corrupt")]
+        self.assertFalse(updater.StartupCheck(self.home).install())
+        self.assertIn("checksum mismatch",self.err.getvalue())
+        self.pip.assert_not_called()
+
+    def test_auto_latest_or_newer(self):
+        updater.configure(self.home,"auto")
+        self.get.side_effect = [self.api,self.api]
+        for version in ("1.10.0","2.0.0"):
+            self.current.return_value = version
+            check = updater.StartupCheck(self.home)
+            self.assertFalse(check.install())
+            self.assertEqual(check.notice(),"")
+        self.pip.assert_not_called()
+
+    def test_skip_scripts_and_noninteractive(self):
+        updater.configure(self.home,"auto")
+        script = self.home/"demo.ql1"
+        script.write_text("m")
+        with patch.object(Shell,"interact"),patch("sys.stdin.isatty",return_value=True), \
+             patch.object(self.out,"isatty",return_value=True),patch.object(updater,"StartupCheck") as start:
+            for args in (["-b"],["--no-update"],["-c","m"],[str(script)],["--updates","auto"]):
+                self.assertEqual(main(["-H",str(self.home),*args]),0)
+            with patch("sys.stdin.isatty",return_value=False):
+                self.assertEqual(main(["-H",str(self.home)]),0)
+            start.assert_not_called()
         self.get.assert_not_called()
 
     def test_concise_help_and_full_reference(self):
