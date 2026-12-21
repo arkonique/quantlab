@@ -359,7 +359,7 @@ table([
     ("-h, --help","Print the startup options and exit."),
     ("--no-update","Skip the startup check for this session."),
     ("--updates MODE","Set off, notify or auto and exit. Use ask for the menu."),
-    ("-s, --setup","Configure providers and exit. Inside the shell, setup returns to the prompt."),
+    ("-s, --setup","Configure providers and exit."),
 ])
 heading("Alternative command forms")
 table([
@@ -371,7 +371,7 @@ table([
     ("add t SYMBOL", "ticker SYMBOL. The form add ticker SYMBOL is also accepted."),
     ("tFAKE:FILE", "load FAKE FILE"),
     ("add indicator SPEC", "indicator SPEC or add i SPEC"),
-    ("i list  /  i current", "indicators  /  show. The forms i active, i show and i added also list active studies."),
+    ("i list  /  i current", "indicators  /  show. Aliases include i active, i show and i added."),
     ("i rm  /  i clear", "remove  /  clear. Aliases include i remove, i del, i delete and i reset."),
     ("add sl  /  add tp", "add stoploss  /  add target. Other spellings include add stop and add takeprofit."),
     ("add vp  /  add book", "profile  /  book. The forms add volume profile and add order book are equivalent."),
